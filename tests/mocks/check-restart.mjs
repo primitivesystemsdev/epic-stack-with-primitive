@@ -1,0 +1,88 @@
+// Replays the mock worker across separate processes. Synthetic data only.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const worker = new URL('./restock-worker.ts', import.meta.url).href
+const key = 'synthetic-restart-check'
+const output = { trials: 100_000, stockouts: 49_415, totalShortfall: 1_319_085 }
+const scratch = mkdtempSync(join(tmpdir(), 'restock-check-'))
+
+// Only the test can see the lost reply. It opens this file after retrying.
+const child = `
+	import { writeFileSync } from 'node:fs'
+	const [url, name, args, lose] = process.argv.slice(2)
+	const worker = await import(url)
+	const reply = JSON.stringify(worker[name](...JSON.parse(args)))
+	if (lose) writeFileSync('lost.json', reply)
+	else process.stdout.write(reply)
+`
+
+function run(name, args = [], lose = false) {
+	const result = spawnSync(
+		process.execPath,
+		[
+			'--experimental-strip-types',
+			'--input-type=module',
+			'-',
+			worker,
+			name,
+			JSON.stringify(args),
+			lose ? 'lose' : '',
+		],
+		{
+			cwd: scratch,
+			// The test environment would put each process in its own in-memory database.
+			env: { NODE_ENV: 'development', NODE_NO_WARNINGS: '1' },
+			encoding: 'utf8',
+			input: child,
+			timeout: 30_000,
+		},
+	)
+	assert.ifError(result.error)
+	assert.equal(result.status, 0, result.stderr || `${name} did not exit cleanly`)
+	assert.equal(result.stderr, '')
+	const reply = result.stdout ? JSON.parse(result.stdout) : undefined
+	return { reply, log: (text) => console.log(`[pid ${result.pid}] ${text}`) }
+}
+
+try {
+	const first = run('accept', [key, 300], true)
+	assert.equal(first.reply, undefined)
+	first.log('accepted 300 units and exited before returning a receipt')
+
+	const work = run('workNext')
+	assert.deepEqual(work.reply, output)
+	work.log('found a shortfall in 49,415 of 100,000 simulated months')
+
+	const replay = run('accept', [key, 300])
+	const lost = JSON.parse(readFileSync(join(scratch, 'lost.json'), 'utf8'))
+	assert.equal(lost.first, true)
+	assert.match(lost.id, /^run_[0-9a-f]{32}$/)
+	assert.deepEqual(replay.reply, { id: lost.id, first: false })
+	replay.log(`retried the same key and recovered ${lost.id}`)
+
+	const saved = run('lookup', [lost.id])
+	assert.equal(saved.reply?.id, lost.id)
+	assert.equal(saved.reply.status, 'succeeded')
+	assert.ok(saved.reply.finishedAt)
+	assert.deepEqual(saved.reply.output, output)
+	saved.log('read the saved result')
+
+	const changed = run('accept', [key, 301])
+	assert.equal(changed.reply, null)
+	changed.log('refused 301 units under the same key')
+
+	const after = run('lookup', [lost.id])
+	assert.deepEqual(after.reply, saved.reply)
+	after.log('verified the original result was unchanged')
+
+	const rest = run('workNext')
+	assert.equal(rest.reply, 'idle')
+	rest.log('found no work left in the queue')
+} finally {
+	rmSync(scratch, { recursive: true, force: true })
+}
+console.log('Restart check passed. Temporary files removed.')
