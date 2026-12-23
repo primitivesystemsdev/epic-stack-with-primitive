@@ -22,7 +22,9 @@ finishes the forecast and a fresh caller recovers the same run. Changing the
 quantity to 301 leaves the original answer intact.
 
 Look for `Restart check passed`. This exercises the mock worker in a temporary
-directory. The steps below add Prisma, mock HTTP requests and sign-in.
+directory. To use the calculation in your own app, [try a local Primitive
+worker](#run-the-forecast-with-a-local-worker) without setting up Prisma or
+signing in.
 
 ## Try it locally
 
@@ -60,6 +62,31 @@ To lose the reply on purpose, start the app with
 local user. Start a report, then stop the app when it says the request may have
 arrived. Repeat step 3. Select **Retry the same request** within one hour, then
 **Check result**. The retry recovers the original run even after it finishes.
+
+## Run the forecast with a local worker
+
+The Epic app uses Node 22.24.0. For this standalone exercise, open a separate
+shell with Node 24.24+ on 24.x and npm 11. From the checkout root, review
+[`forecast`](tests/mocks/restock-worker.ts) first. The commands copy it into
+a new private directory under your home folder and download the worker from
+npm. Save the printed path. No service or key is required.
+
+```sh
+demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
+  cp tests/mocks/restock-worker.ts "$demo/restock-worker.mts" &&
+  cd "$demo" &&
+  pwd &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.8.1 --init --from './restock-worker.mts#forecast' &&
+  printf '%s' '{"stock":300}' > stock.json &&
+  node first-job/worker.mjs request monday < stock.json &&
+  node first-job/worker.mjs work-next --id monday &&
+  node first-job/worker.mjs result monday
+```
+
+Look for `"stockouts":49415`. Repeat the request with the same ID and file to
+recover the saved result. For a different quantity from 0 to 600 use a new ID.
+Keep this directory with its SQLite queue. The app's `workNext`
+reads a separate mock queue, so use `forecast` for a standalone calculation.
 
 ## Where the state lives
 
