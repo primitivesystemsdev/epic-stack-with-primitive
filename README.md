@@ -9,6 +9,21 @@ With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
 That’s a 49.415% chance under the toy demand model. Try a different quantity
 with a second local account.
 
+## Check recovery without installing packages
+
+From the root of a checkout with Node 22.24.0, run
+
+```sh
+node --experimental-strip-types tests/mocks/check-restart.mjs
+```
+
+Watch the process IDs change. The caller loses its first reply. A worker
+finishes the forecast and a fresh caller recovers the same run. Changing the
+quantity to 301 leaves the original answer intact.
+
+Look for `Restart check passed`. This exercises the mock worker in a temporary
+directory. The steps below add Prisma, mock HTTP requests and sign-in.
+
 ## Try it locally
 
 Use a clean checkout on a private development machine with Node 22.24.0 and its
