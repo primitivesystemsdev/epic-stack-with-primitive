@@ -1,54 +1,109 @@
-<div align="center">
-  <h1 align="center"><a href="https://www.epicweb.dev/epic-stack">The Epic Stack 🚀</a></h1>
-  <strong align="center">
-    Ditch analysis paralysis and start shipping Epic Web apps.
-  </strong>
-  <p>
-    This is an opinionated project starter and reference that allows teams to
-    ship their ideas to production faster and on a more stable foundation based
-    on the experience of <a href="https://kentcdodds.com">Kent C. Dodds</a> and
-    <a href="https://github.com/epicweb-dev/epic-stack/graphs/contributors">contributors</a>.
-  </p>
-</div>
+# A restock forecast that survives a closed tab
+
+Can a shop with 300 units meet next month's demand? Start a report in this
+[Epic Stack](https://github.com/epicweb-dev/epic-stack) app, stop the app, then
+have another process finish it. Sign back in and recover the answer, even if the
+first response never reached the app.
+
+With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
+That’s a 49.415% chance under the toy demand model. Try a different quantity
+with a second local account.
+
+## Try it locally
+
+Use a clean checkout on a private development machine with Node 22.24.0 and its
+bundled npm 10.9.9. Use the supplied mock settings and synthetic data. No
+Primitive account or project key is needed. From the root in a POSIX shell run
 
 ```sh
-npx epicli
+test ! -e .env && cp -n .env.example .env &&
+  npm ci --ignore-scripts &&
+  npx prisma migrate deploy &&
+  npx prisma generate --sql &&
+  npm run dev
 ```
 
-[![The Epic Stack](https://github-production-user-asset-6210df.s3.amazonaws.com/1500684/246885449-1b00286c-aa3d-44b2-9ef2-04f694eb3592.png)](https://www.epicweb.dev/epic-stack)
+1. Open `/signup` on the local URL printed by the server. Use a sample address
+   like `shop@example.com`. The dev terminal prints the mock verification email.
+   Complete signup and open `/restock`.
+2. Leave **Units on hand** at 300 and select **Start forecast**. Once the app
+   shows **Request saved**, close the tab and stop the server with Ctrl+C.
+3. In the same project directory run the worker once, then restart the app.
 
-[The Epic Stack](https://www.epicweb.dev/epic-stack)
+   ```sh
+   node tests/mocks/restock-worker.ts
+   npm run dev
+   ```
 
-<hr />
+4. Open `/restock` as the same user and select **Check result**. Demand exceeded
+   stock in **49,415 of 100,000** simulated months. Refreshing the page shows
+   the saved answer. Running the worker again prints `idle` if nothing else is
+   queued.
 
-## Watch Kent's Introduction to The Epic Stack
+To lose the reply on purpose, start the app with
+`RESTOCK_LOSE_REPLY=true npm run dev` in a POSIX shell. Sign up as a different
+local user. Start a report, then stop the app when it says the request may have
+arrived. Repeat step 3. Select **Retry the same request** within one hour, then
+**Check result**. The retry recovers the original run even after it finishes.
 
-[![Epic Stack Talk slide showing Flynn Rider with knives, the text "I've been around and I've got opinions" and Kent speaking in the corner](https://github-production-user-asset-6210df.s3.amazonaws.com/1500684/277818553-47158e68-4efc-43ae-a477-9d1670d4217d.png)](https://www.epicweb.dev/talks/the-epic-stack)
+## Where the state lives
 
-["The Epic Stack" by Kent C. Dodds](https://www.epicweb.dev/talks/the-epic-stack)
+- [The route](app/routes/restock.tsx) uses the signed-in user. Each user gets
+  one report per mode. A page load only reads local state.
+- [The server action](app/utils/restock.server.ts) saves the quantity and a
+  request ID in Prisma before sending. A retry reuses both. If nothing arrived
+  the first time, that retry can start work. After the app's one-hour window,
+  check with the operator instead of creating another request.
+- [MSW](tests/mocks/inventory.ts) returns a receipt from a local stand-in for
+  Primitive. Its status endpoint models only the fields needed here.
+  [The worker](tests/mocks/restock-worker.ts) simulates 30 days of demand
+  between 0 and 20 units per day using seed 41. Use one worker at a time. Keep
+  both `prisma/data.db` and `.cache/restock.db` between runs.
 
-## Docs
+To run the [route tests](app/utils/restock.server.test.ts), prepare a fresh test
+database in the same checkout. Start without an existing test database. The
+stack can reset the disposable test database when the schema changes. Keep app
+data out of `tests/prisma`.
 
-[Read the docs](https://github.com/epicweb-dev/epic-stack/blob/main/docs)
-(please 🙏).
+```sh
+mkdir -p tests/prisma &&
+  test ! -e tests/prisma/base.db &&
+  DATABASE_URL="file:$PWD/tests/prisma/base.db" npx prisma migrate deploy &&
+  npm test -- --run app/utils/restock.server.test.ts --maxWorkers=1
+```
 
-## Support
+## Optional hosted development run
 
-- 🆘 Join the
-  [discussion on GitHub](https://github.com/epicweb-dev/epic-stack/discussions)
-  and the [KCD Community on Discord](https://kcd.im/discord).
-- 💡 Create an
-  [idea discussion](https://github.com/epicweb-dev/epic-stack/discussions/new?category=ideas)
-  for suggestions.
-- 🐛 Open a [GitHub issue](https://github.com/epicweb-dev/epic-stack/issues) to
-  report a bug.
+Starting or retrying can spend workspace credit. Use a dedicated development
+project with a stable, reviewed [inventory job][job] and permission to run the
+active version. [Job setup][setup] uses separate tooling. The no-key trial
+cannot run this job. Stay in demo mode if approval is limited to an exact
+version. A deployment can change the active version after the preflight check.
 
-## Branding
+Use a private development server with a unique session secret and a trusted
+signed-in account. Inject the following into the server process only. Keep
+credentials out of the checkout, client and logs.
 
-Want to talk about the Epic Stack in a blog post or talk? Great! Here are some
-assets you can use in your material:
-[EpicWeb.dev/brand](https://epicweb.dev/brand)
+- `PRIMITIVE_RESTOCK_USER_ID` is the authorized local `User.id`.
+- `PRIMITIVE_WORKSPACE_ID`, `PRIMITIVE_PROJECT_ID` and
+  `PRIMITIVE_INVENTORY_VERSION` identify the reviewed deployment.
+- `PRIMITIVE_API_KEY` is a separate development project key with exactly `read`
+  and `run` scopes.
+- Set `PRIMITIVE_RESTOCK=allow-spend` and `MOCKS=false` only when approved. Run
+  `npm run dev:no-mocks`. This disables **all** the stack's mocks.
 
-## Thanks
+The [API client](app/utils/inventory.server.ts) checks project identity, the
+active version, timeout, attempts and estimate. The expected reservation is 360
+seconds for a 120-second timeout and two attempts. Only stock, seed and trial
+count go into the job input. Primitive runs the job, so skip the local worker.
+Check the saved run from `/restock` before output expires. A conflicting request
+or unexpected receipt calls for operator review. Respect any retry delay shown
+by the service. This example disables the route in production.
 
-You rock 🪨
+The mock calculation follows [inventory.ts][job], copyright © 2026 Agentic
+Commerce Inc., under the [MIT terms](LICENSE.md).
+
+[job]:
+	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
+[setup]:
+	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/python/README.md#connect-a-development-project

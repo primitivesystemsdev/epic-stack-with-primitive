@@ -1,11 +1,13 @@
 import closeWithGrace from 'close-with-grace'
 import { setupServer } from 'msw/node'
 import { handlers as githubHandlers } from './github.ts'
+import { handlers as inventoryHandlers } from './inventory.ts'
 import { handlers as pwnedPasswordApiHandlers } from './pwned-passwords.ts'
 import { handlers as resendHandlers } from './resend.ts'
 import { handlers as tigrisHandlers } from './tigris.ts'
 
 export const server = setupServer(
+	...inventoryHandlers,
 	...resendHandlers,
 	...githubHandlers,
 	...tigrisHandlers,

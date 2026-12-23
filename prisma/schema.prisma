@@ -27,6 +27,22 @@ model User {
   sessions    Session[]
   connections Connection[]
   passkey     Passkey[]
+  reports     RestockReport[]
+}
+
+model RestockReport {
+  id        String   @id @default(uuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  demo      Boolean
+  target    String
+  stock     Int
+  createdAt DateTime @default(now())
+  runId     String?  @unique
+  terminal  String?
+  stockouts Int?
+
+  @@unique([ownerId, demo])
 }
 
 model Note {

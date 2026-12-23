@@ -1,0 +1,95 @@
+import { createHash } from 'node:crypto'
+import { prisma } from './db.server.ts'
+import {
+	canRetry,
+	inventoryTarget,
+	readInventory,
+	submit,
+} from './inventory.server.ts'
+
+async function current(ownerId: string) {
+	const target = inventoryTarget(ownerId)
+	const { demo, workspace, project, version } = target
+	const binding = [workspace, project, version, 'inventory-41-100000'].join('/')
+	const report = await prisma.restockReport.findUnique({
+		where: { ownerId_demo: { ownerId, demo } },
+	})
+	if (report && report.target !== binding) {
+		throw new Response('Restore the original forecast settings.', {
+			status: 409,
+		})
+	}
+	// Reject an old demo form after enabling paid runs or switching accounts.
+	const revision = createHash('sha256')
+		.update(JSON.stringify([ownerId, binding, report?.id]))
+		.digest('hex')
+	return { target, binding, report, revision }
+}
+
+export async function restockView(ownerId: string) {
+	const { target, report, revision } = await current(ownerId)
+	// Only these fields can reach the browser. Loading this page never sends work.
+	return {
+		demo: target.demo,
+		revision,
+		stock: report?.stock,
+		stockouts: report?.stockouts,
+		state: !report
+			? 'ready'
+			: (report.terminal ?? (report.runId ? 'pending' : 'unconfirmed')),
+		canRetry: !!report && !report.runId && canRetry(report.createdAt),
+	}
+}
+
+function stale(): never {
+	throw new Response('Reopen the report to check its current state.', {
+		status: 409,
+	})
+}
+
+export async function updateRestock(ownerId: string, form: FormData) {
+	const { target, binding, report, revision } = await current(ownerId)
+	if (form.get('revision') !== revision) stale()
+	const intent = form.get('intent')
+	if (intent === 'check') {
+		if (!report?.runId || report.terminal) stale()
+		const result = await readInventory(target, report.runId, report.stock)
+		if (result) {
+			await prisma.restockReport.updateMany({
+				where: { id: report.id, ownerId, runId: report.runId, terminal: null },
+				data: result,
+			})
+		}
+		return
+	}
+
+	let saved = report
+	if (intent === 'start' && !report) {
+		const stock = form.get('stock')
+		if (
+			typeof stock !== 'string' ||
+			!/^(0|[1-9]\d{0,2})$/.test(stock) ||
+			Number(stock) > 600
+		) {
+			throw new Response('Enter a whole number from 0 to 600.', { status: 400 })
+		}
+		// The unique owner + mode constraint lets only one first click reach submit.
+		saved = await prisma.restockReport.create({
+			data: {
+				ownerId,
+				demo: target.demo,
+				target: binding,
+				stock: Number(stock),
+			},
+		})
+	} else if (intent !== 'retry' || form.has('stock')) stale()
+	if (!saved || saved.runId || !canRetry(saved.createdAt)) stale()
+
+	// A missing reply leaves the original row and request key available for recovery.
+	const receipt = await submit(target, saved)
+	const update = await prisma.restockReport.updateMany({
+		where: { id: saved.id, ownerId, runId: null },
+		data: receipt,
+	})
+	if (!update.count) stale()
+}

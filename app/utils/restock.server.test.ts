@@ -1,0 +1,185 @@
+import { http, HttpResponse } from 'msw'
+import { type AppLoadContext } from 'react-router'
+import { afterEach, expect, test, vi } from 'vitest'
+import { action, loader } from '#app/routes/restock.tsx'
+import { createUser } from '#tests/db-utils.ts'
+import { server } from '#tests/mocks/index.ts'
+import { lookup, workNext } from '#tests/mocks/restock-worker.ts'
+import { BASE_URL, getSessionCookieHeader } from '#tests/utils.ts'
+import { getSessionExpirationDate } from './auth.server.ts'
+import { prisma } from './db.server.ts'
+
+const args = {
+	params: {},
+	context: {} as AppLoadContext,
+	url: new URL('/restock', BASE_URL),
+	pattern: '/restock',
+} as const
+
+async function signIn() {
+	const session = await prisma.session.create({
+		data: {
+			expirationDate: getSessionExpirationDate(),
+			user: { create: createUser() },
+		},
+	})
+	return getSessionCookieHeader(session)
+}
+
+async function view(cookie: string) {
+	const request = new Request(args.url, { headers: { cookie } })
+	return (await loader({ ...args, request })).data
+}
+
+function send(
+	cookie: string,
+	revision: string,
+	intent: string,
+	stock?: string,
+) {
+	const body = new URLSearchParams({ revision, intent })
+	if (stock !== undefined) body.set('stock', stock)
+	const request = new Request(args.url, {
+		method: 'POST',
+		headers: { cookie, Origin: args.url.origin },
+		body,
+	})
+	return action({ ...args, request })
+}
+
+afterEach(() => {
+	vi.unstubAllEnvs()
+})
+
+test('a lost reply can be recovered after the worker finishes', async () => {
+	vi.stubEnv('RESTOCK_LOSE_REPLY', 'true')
+	const owner = await signIn()
+	const other = await signIn()
+	const start = await view(owner)
+	expect(start).toMatchObject({ state: 'ready', demo: true })
+	expect(await send(owner, start.revision, 'start', '300')).toHaveRedirect(
+		'/restock?unavailable',
+	)
+	const lost = await view(owner)
+	expect(lost).toMatchObject({
+		state: 'unconfirmed',
+		stock: 300,
+		canRetry: true,
+	})
+	expect((await view(other)).state).toBe('ready')
+	await expect(send(other, lost.revision, 'retry')).rejects.toMatchObject({
+		status: 409,
+	})
+	await expect(
+		send(owner, lost.revision, 'retry', '301'),
+	).rejects.toMatchObject({ status: 409 })
+
+	expect(workNext()).toEqual({
+		trials: 100000,
+		stockouts: 49415,
+		totalShortfall: 1319085,
+	})
+	expect(await send(owner, lost.revision, 'retry')).toHaveRedirect('/restock')
+	const saved = await view(owner)
+	expect(saved.state).toBe('pending')
+	expect(await send(owner, saved.revision, 'check')).toHaveRedirect('/restock')
+	expect(await view(owner)).toMatchObject({
+		state: 'succeeded',
+		stockouts: 49415,
+	})
+	expect(await prisma.restockReport.count()).toBe(1)
+	expect(workNext()).toBe('idle')
+})
+
+test('a pending request stays pending until the worker runs', async () => {
+	const owner = await signIn()
+	const { revision } = await view(owner)
+	await expect(send(owner, revision, 'start', '601')).rejects.toMatchObject({
+		status: 400,
+	})
+	expect(await prisma.restockReport.count()).toBe(0)
+	await send(owner, revision, 'start', '600')
+	const saved = await view(owner)
+	await send(owner, saved.revision, 'check')
+	expect((await view(owner)).state).toBe('pending')
+	await expect(send(owner, revision, 'start', '300')).rejects.toMatchObject({
+		status: 409,
+	})
+	workNext()
+	await send(owner, saved.revision, 'check')
+	expect((await view(owner)).stockouts).toBe(0)
+})
+
+test('check waits for completion and never resubmits an expired result', async () => {
+	const owner = await signIn()
+	await send(owner, (await view(owner)).revision, 'start', '300')
+	const saved = await view(owner)
+	workNext()
+	let finished = false
+	server.use(
+		http.get('https://inventory.invalid/v1/runs/:id', ({ params }) => {
+			const run = lookup(String(params.id))
+			return HttpResponse.json(
+				finished ? { ...run, output: null } : { ...run, finishedAt: null },
+			)
+		}),
+	)
+	await send(owner, saved.revision, 'check')
+	expect((await view(owner)).state).toBe('pending')
+	finished = true
+	await send(owner, saved.revision, 'check')
+	expect((await view(owner)).state).toBe('unavailable')
+	await expect(send(owner, saved.revision, 'retry')).rejects.toMatchObject({
+		status: 409,
+	})
+})
+
+test('a second tab cannot start another report after the retry window', async () => {
+	const owner = await signIn()
+	const first = await view(owner)
+	vi.stubEnv('RESTOCK_LOSE_REPLY', 'true')
+	await send(owner, first.revision, 'start', '100')
+	expect(workNext()).not.toBe('idle')
+	const expired = new Date(Date.now() - 60 * 60 * 1000)
+	await prisma.restockReport.updateMany({ data: { createdAt: expired } })
+	const saved = await view(owner)
+	expect(saved).toMatchObject({ state: 'unconfirmed', canRetry: false })
+	await expect(send(owner, saved.revision, 'retry')).rejects.toMatchObject({
+		status: 409,
+	})
+	await expect(
+		send(owner, first.revision, 'start', '200'),
+	).rejects.toMatchObject({ status: 409 })
+	expect(await prisma.restockReport.count()).toBe(1)
+	expect(workNext()).toBe('idle')
+})
+
+test('an unexpected version keeps the receipt for review without fetching its output', async () => {
+	const owner = await signIn()
+	const id = 'run_' + 'a'.repeat(32)
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', () =>
+			HttpResponse.json(
+				{
+					id,
+					job: 'inventory',
+					versionId: 'ver_' + '1'.repeat(32),
+					createdAt: new Date().toISOString(),
+					statusUrl: '/v1/runs/' + id,
+					status: 'queued',
+				},
+				{ status: 202 },
+			),
+		),
+	)
+	await send(owner, (await view(owner)).revision, 'start', '300')
+	const saved = await view(owner)
+	expect(saved).toMatchObject({ state: 'review', canRetry: false })
+	expect(saved).not.toHaveProperty('runId')
+	expect((await prisma.restockReport.findFirstOrThrow()).runId).toBe(id)
+	for (const intent of ['check', 'retry']) {
+		await expect(send(owner, saved.revision, intent)).rejects.toMatchObject({
+			status: 409,
+		})
+	}
+})
