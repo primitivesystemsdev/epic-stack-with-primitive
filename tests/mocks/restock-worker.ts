@@ -50,15 +50,10 @@ export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
 	}
 }
 
-export function workNext() {
-	const db = queue()
-	const row = db
-		.prepare(
-			'SELECT id, stock FROM runs WHERE output IS NULL ORDER BY rowid LIMIT 1',
-		)
-		.get()
-	if (!row) return 'idle'
-
+export function forecast({ stock }: { stock: number }) {
+	if (!Number.isInteger(stock) || stock < 0 || stock > 600) {
+		throw new Error('Use a whole stock count from 0 to 600.')
+	}
 	// Repeatable monthly demand. Run the simulation outside the web process.
 	const trials = 100_000
 	let state = 41
@@ -70,11 +65,23 @@ export function workNext() {
 			state = (state * 48271) % 2147483647
 			demand += Math.floor((state * 21) / 2147483647)
 		}
-		const missing = Math.max(0, demand - Number(row.stock))
+		const missing = Math.max(0, demand - stock)
 		if (missing) stockouts++
 		totalShortfall += missing
 	}
-	const output = { trials, stockouts, totalShortfall }
+	return { trials, stockouts, totalShortfall }
+}
+
+export function workNext() {
+	const db = queue()
+	const row = db
+		.prepare(
+			'SELECT id, stock FROM runs WHERE output IS NULL ORDER BY rowid LIMIT 1',
+		)
+		.get()
+	if (!row) return 'idle'
+
+	const output = forecast({ stock: Number(row.stock) })
 	db.prepare(
 		'UPDATE runs SET output = ?, finishedAt = ? WHERE id = ? AND output IS NULL',
 	).run(JSON.stringify(output), new Date().toISOString(), row.id!)
