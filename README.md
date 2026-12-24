@@ -40,9 +40,11 @@ test ! -e .env && cp -n .env.example .env &&
   npm run dev
 ```
 
-1. Open `/signup` on the local URL printed by the server. Use a sample address
-   like `shop@example.com`. The dev terminal prints the mock verification email.
-   Complete signup and open `/restock`.
+1. Open the local URL printed by the server and select **Try a restock
+   forecast**. Sign up at `/signup` with a sample address like
+   `shop@example.com`. The dev terminal prints the mock verification email.
+   Finish signup and select **Open your forecast** on the home page, or go
+   straight to `/restock` if you're already signed in.
 2. Leave **Units on hand** at 300 and select **Start forecast**. Once the app
    shows **Request saved**, close the tab and stop the server with Ctrl+C.
 3. In the same project directory run the worker once, then restart the app.
@@ -52,7 +54,7 @@ test ! -e .env && cp -n .env.example .env &&
    npm run dev
    ```
 
-4. Open `/restock` as the same user and select **Check result**. Demand exceeded
+4. As the same user, go to `/restock` and select **Check result**. Demand exceeded
    stock in **49,415 of 100,000** simulated months. Refreshing the page shows
    the saved answer. Running the worker again prints `idle` if nothing else is
    queued.

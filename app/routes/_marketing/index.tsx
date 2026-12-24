@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import {
 	Tooltip,
 	TooltipContent,
@@ -5,6 +6,7 @@ import {
 	TooltipTrigger,
 } from '#app/components/ui/tooltip.tsx'
 import { cn } from '#app/utils/misc.tsx'
+import { useOptionalUser } from '#app/utils/user.ts'
 import { logos } from './+logos/logos.ts'
 import { type Route } from './+types/index.ts'
 
@@ -27,7 +29,16 @@ const rowClasses: Record<(typeof logos)[number]['row'], string> = {
 	6: 'xl:row-start-6',
 }
 
-export default function Index() {
+export function loader() {
+	return {
+		localForecast:
+			process.env.NODE_ENV === 'development' && process.env.MOCKS === 'true',
+	}
+}
+
+export default function Index({ loaderData }: Route.ComponentProps) {
+	const user = useOptionalUser()
+
 	return (
 		<main className="font-poppins grid h-full place-items-center">
 			<div className="grid place-items-center px-4 py-16 xl:grid-cols-2 xl:gap-24">
@@ -58,14 +69,30 @@ export default function Index() {
 						data-paragraph
 						className="animate-slide-top text-muted-foreground xl:animate-slide-left mt-6 text-xl/7 [animation-delay:0.8s] [animation-fill-mode:backwards] xl:mt-8 xl:text-xl/6 xl:leading-10 xl:[animation-delay:1s] xl:[animation-fill-mode:backwards]"
 					>
-						Check the{' '}
-						<a
-							className="underline hover:no-underline"
-							href="https://github.com/epicweb-dev/epic-stack/blob/main/docs/getting-started.md"
-						>
-							Getting Started guide
-						</a>{' '}
-						file for how to get your project off the ground!
+						{loaderData.localForecast ? (
+							<>
+								<Link
+									className="underline hover:no-underline"
+									to={user ? '/restock' : '/signup'}
+								>
+									{user ? 'Open your forecast' : 'Try a restock forecast'}
+								</Link>
+								{user
+									? ' to start a report or check a saved one.'
+									: ' with a test email. Get the code from the dev terminal.'}
+							</>
+						) : (
+							<>
+								Check the{' '}
+								<a
+									className="underline hover:no-underline"
+									href="https://github.com/epicweb-dev/epic-stack/blob/main/docs/getting-started.md"
+								>
+									Getting Started guide
+								</a>{' '}
+								file for how to get your project off the ground!
+							</>
+						)}
 					</p>
 				</div>
 				<ul className="mt-16 flex max-w-3xl flex-wrap justify-center gap-2 sm:gap-4 xl:mt-0 xl:grid xl:grid-flow-col xl:grid-cols-5 xl:grid-rows-6">
