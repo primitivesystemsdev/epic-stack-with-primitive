@@ -76,17 +76,44 @@ demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
   cp tests/mocks/restock-worker.ts "$demo/restock-worker.mts" &&
   cd "$demo" &&
   pwd &&
-  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.8.1 --init --from './restock-worker.mts#forecast' &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.12.0 --init --from './restock-worker.mts#forecast' &&
   printf '%s' '{"stock":300}' > stock.json &&
   node first-job/worker.mjs request monday < stock.json &&
   node first-job/worker.mjs work-next --id monday &&
   node first-job/worker.mjs result monday
 ```
 
-Look for `"stockouts":49415`. Repeat the request with the same ID and file to
-recover the saved result. For a different quantity from 0 to 600 use a new ID.
-Keep this directory with its SQLite queue. The app's `workNext`
-reads a separate mock queue, so use `forecast` for a standalone calculation.
+Look for `"stockouts":49415`. Keep this directory with its SQLite queue and
+the original `stock.json`. The Epic app's `workNext` reads a separate mock queue.
+
+### What if the terminal closed before I got the answer?
+
+Reopen the printed directory with Node 24.24+ on 24.x. Repeating `request`
+can start a new forecast if the first request is missing. The client generated
+above checks the saved ID and original input bytes before reading the answer.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs'
+import { readJobStatusChecked, readJobResult } from './first-job/client.mjs'
+
+const saved = await readJobStatusChecked('monday', readFileSync('stock.json'))
+if (!saved.ok) console.log(saved.outcome)
+else if (saved.receipt.status === 'pending') console.log('pending')
+else {
+  const result = await readJobResult(saved.receipt)
+  console.log(result.ok ? JSON.stringify(result.value) : result.outcome)
+}
+JS
+```
+
+If it prints `pending`, run `node first-job/worker.mjs work-next --id monday`
+and check again. On `conflict`, check the original file and job definition.
+On `unknown`, verify the queue location before proceeding. Use a new ID and
+file for a different quantity from 0 to 600.
+
+Already using the 0.8.1 example? Keep that queue. Its client lacks the
+input check. `node first-job/worker.mjs status monday` checks only the ID.
 
 ## Where the state lives
 
