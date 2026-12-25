@@ -14,17 +14,22 @@ with a second local account.
 From the root of a checkout with Node 22.24.0, run
 
 ```sh
-node --experimental-strip-types tests/mocks/check-restart.mjs
+node --experimental-strip-types --test tests/mocks/inventory-job.test.mjs &&
+  node --experimental-strip-types tests/mocks/check-restart.mjs
 ```
+
+The first command runs [the Primitive job][job] and checks the app's request
+and response with a local HTTP stub. The [input schema](jobs/inventory.json)
+sits beside the job. The second command runs the mock worker in a temporary
+directory. Neither needs an install, account or network access.
 
 Watch the process IDs change. The caller loses its first reply. A worker
 finishes the forecast and a fresh caller recovers the same run. Changing the
 quantity to 301 leaves the original answer intact.
 
-Look for `Restart check passed`. This exercises the mock worker in a temporary
-directory. To use the calculation in your own app, [try a local Primitive
-worker](#run-the-forecast-with-a-local-worker) without setting up Prisma or
-signing in.
+Look for `Restart check passed`. To use the calculation in your own app, [try a
+local Primitive worker](#run-the-forecast-with-a-local-worker) without setting
+up Prisma or signing in.
 
 ## Try it locally
 
@@ -67,55 +72,47 @@ arrived. Repeat step 3. Select **Retry the same request** within one hour, then
 
 ## Run the forecast with a local worker
 
-The Epic app uses Node 22.24.0. For this standalone exercise, open a separate
-shell with Node 24.24+ on 24.x and npm 11. From the checkout root, review
-[`forecast`](tests/mocks/restock-worker.ts) first. The commands copy it into
-a new private directory under your home folder and download the worker from
-npm. Save the printed path. No service or key is required.
+On macOS or Linux, open a separate shell with npm 11 and either Node 24.24+ on
+24.x or 26.15.1+ on 26.x. From the checkout root, review [`forecast`][job]
+first. The commands copy it into a new private directory under your home folder
+and download the worker from npm. Save the printed path. You won't need an
+account or API key.
 
 ```sh
 demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
-  cp tests/mocks/restock-worker.ts "$demo/restock-worker.mts" &&
+  cp jobs/inventory.ts "$demo/inventory.mts" &&
   cd "$demo" &&
-  pwd &&
-  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.12.0 --init --from './restock-worker.mts#forecast' &&
+  pwd -P &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.27.0 --init --from './inventory.mts#forecast' &&
   printf '%s' '{"stock":300}' > stock.json &&
-  node first-job/worker.mjs request monday < stock.json &&
-  node first-job/worker.mjs work-next --id monday &&
-  node first-job/worker.mjs result monday
+  node first-job/worker.mjs request monday --input-file stock.json
 ```
 
-Look for `"stockouts":49415`. Keep this directory with its SQLite queue and
-the original `stock.json`. The Epic app's `workNext` reads a separate mock queue.
+Once you see `pending`, close the terminal. Keep this directory and the original
+`stock.json`. The Epic app's `workNext` reads a separate mock queue.
 
 ### What if the terminal closed before I got the answer?
 
-Reopen the printed directory with Node 24.24+ on 24.x. Repeating `request`
-can start a new forecast if the first request is missing. The client generated
-above checks the saved ID and original input bytes before reading the answer.
+Reopen the printed directory with the same Node version. Don't repeat `request`,
+which can start a new forecast if the first request is missing. Run
 
 ```sh
-node --input-type=module <<'JS'
-import { readFileSync } from 'node:fs'
-import { readJobStatusChecked, readJobResult } from './first-job/client.mjs'
-
-const saved = await readJobStatusChecked('monday', readFileSync('stock.json'))
-if (!saved.ok) console.log(saved.outcome)
-else if (saved.receipt.status === 'pending') console.log('pending')
-else {
-  const result = await readJobResult(saved.receipt)
-  console.log(result.ok ? JSON.stringify(result.value) : result.outcome)
-}
-JS
+node first-job/worker.mjs confirm monday --input-file stock.json
 ```
 
-If it prints `pending`, run `node first-job/worker.mjs work-next --id monday`
-and check again. On `conflict`, check the original file and job definition.
-On `unknown`, verify the queue location before proceeding. Use a new ID and
-file for a different quantity from 0 to 600.
+Stop on `conflict`, even if the command exits 0, and on any error. Check the
+directory, original file and job definition before going further.
 
-Already using the 0.8.1 example? Keep that queue. Its client lacks the
-input check. `node first-job/worker.mjs status monday` checks only the ID.
+If the status is `pending` and no worker process is active, run
+`node first-job/worker.mjs work-checked monday --input-file stock.json`
+and confirm again. Once the status is `succeeded`, run
+`node first-job/worker.mjs result-checked monday --input-file stock.json`.
+Expect `{"trials":100000,"stockouts":49415,"totalShortfall":1319085}`.
+
+Use a new ID and file for a different quantity from 0 to 600.
+
+Already using 0.8.1 or 0.12.0? Keep that queue and follow its
+[original recovery guide][recovery].
 
 ## Where the state lives
 
@@ -127,7 +124,8 @@ input check. `node first-job/worker.mjs status monday` checks only the ID.
   check with the operator instead of creating another request.
 - [MSW](tests/mocks/inventory.ts) returns a receipt from a local stand-in for
   Primitive. Its status endpoint models only the fields needed here.
-  [The worker](tests/mocks/restock-worker.ts) simulates 30 days of demand
+  [The worker](tests/mocks/restock-worker.ts) uses SQLite and shares its
+  calculation with the [inventory job][job]. It simulates 30 days of demand
   between 0 and 20 units per day using seed 41. Use one worker at a time. Keep
   both `prisma/data.db` and `.cache/restock.db` between runs.
 
@@ -143,13 +141,47 @@ mkdir -p tests/prisma &&
   npm test -- --run app/utils/restock.server.test.ts --maxWorkers=1
 ```
 
+## Check the inventory job offline
+
+[Install and verify](https://primitivesystems.dev/docs/install) the signed 0.2.0
+CLI with its archive SDK, separately from this project. On macOS or Linux, use
+Node 24.24+ on 24.x in a private shell with no `JOBS_*` settings or credentials.
+Set `P` to the absolute path of the verified `primitivectl` file.
+
+The CLI needs esbuild 0.28.2. This checkout uses 0.27.2. Leave the app's
+lockfile alone and run these commands from the root. They copy the two job
+files to a new directory and install the builder there from npm.
+
+```sh
+check=$(mktemp -d "$HOME/epic-job-check.XXXXXXXX") &&
+  mkdir "$check/jobs" &&
+  cp jobs/inventory.ts jobs/inventory.json "$check/jobs/" &&
+  cd "$check" &&
+  pwd -P &&
+  printf '%s' '{"private":true,"type":"module"}' > package.json &&
+  npm install --ignore-scripts --no-audit --no-fund --save-dev --save-exact esbuild@0.28.2 &&
+  "$P" validate jobs/inventory.ts --json
+```
+
+Look for `"status":"preview"` and check that the file list contains only
+`jobs/inventory.ts` and `jobs/inventory.json`. The job takes a whole number
+of units from 0 to 600 with seed 41 and 100,000 trials. The preview builds the
+job locally. It doesn't run the simulation, upload code or activate a version.
+
 ## Optional hosted development run
 
-Starting or retrying can spend workspace credit. Use a dedicated development
-project with a stable, reviewed [inventory job][job] and permission to run the
-active version. [Job setup][setup] uses separate tooling. The no-key trial
-cannot run this job. Stay in demo mode if approval is limited to an exact
-version. A deployment can change the active version after the preflight check.
+Starting or retrying can spend workspace credit. The checks above run
+locally. The no-key trial can't run this job.
+
+To use managed execution, get approval to deploy the reviewed [inventory
+job][job] in a dedicated development project. Use the CLI steps in
+[project setup][setup] from the private directory you printed above. Use
+`"$P"` for the CLI and the two files you just verified. Stop after checking
+the active version. The Python client in that guide is separate from this app.
+
+Get permission to run the active version. Stay in demo mode if approval is
+limited to an exact version. A deployment can change the active version after
+the preflight check.
 
 Use a private development server with a unique session secret and a trusted
 signed-in account. Inject the following into the server process only. Keep
@@ -171,10 +203,14 @@ Check the saved run from `/restock` before output expires. A conflicting request
 or unexpected receipt calls for operator review. Respect any retry delay shown
 by the service. This example disables the route in production.
 
-The mock calculation follows [inventory.ts][job], copyright © 2026 Agentic
-Commerce Inc., under the [MIT terms](LICENSE.md).
+The [job][job] and mock share a calculation adapted from the
+[original inventory.ts][original], copyright © 2026 Agentic Commerce Inc., under
+the [MIT terms](LICENSE.md).
 
-[job]:
+[job]: jobs/inventory.ts
+[original]:
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
+[recovery]:
+	https://github.com/primitivesystemsdev/epic-stack-with-primitive/blob/c58cc49b09631a011682e04b933cb3876882fa24/README.md#what-if-the-terminal-closed-before-i-got-the-answer
 [setup]:
-	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/python/README.md#connect-a-development-project
+	https://github.com/primitivesystemsdev/examples/blob/501c69e1a27ae2cb7bec5551b57c5279df9c1f4b/python/README.md#connect-a-development-project
