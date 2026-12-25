@@ -2,6 +2,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { forecast } from '../../jobs/inventory.ts'
+
+export { forecast }
 
 let store: DatabaseSync | undefined
 function queue() {
@@ -48,28 +51,6 @@ export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
 		finishedAt: row.finishedAt ? String(row.finishedAt) : null,
 		output: row.output ? JSON.parse(String(row.output)) : null,
 	}
-}
-
-export function forecast({ stock }: { stock: number }) {
-	if (!Number.isInteger(stock) || stock < 0 || stock > 600) {
-		throw new Error('Use a whole stock count from 0 to 600.')
-	}
-	// Repeatable monthly demand. Run the simulation outside the web process.
-	const trials = 100_000
-	let state = 41
-	let stockouts = 0
-	let totalShortfall = 0
-	for (let i = 0; i < trials; i++) {
-		let demand = 0
-		for (let day = 0; day < 30; day++) {
-			state = (state * 48271) % 2147483647
-			demand += Math.floor((state * 21) / 2147483647)
-		}
-		const missing = Math.max(0, demand - stock)
-		if (missing) stockouts++
-		totalShortfall += missing
-	}
-	return { trials, stockouts, totalShortfall }
 }
 
 export function workNext() {

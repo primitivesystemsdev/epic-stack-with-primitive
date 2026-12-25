@@ -1,0 +1,15 @@
+{
+	"name": "inventory",
+	"timeoutSeconds": 120,
+	"maxAttempts": 2,
+	"inputSchema": {
+		"type": "object",
+		"properties": {
+			"seed": { "type": "integer", "minimum": 41, "maximum": 41 },
+			"stock": { "type": "integer", "minimum": 0, "maximum": 600 },
+			"trials": { "type": "integer", "minimum": 100000, "maximum": 100000 }
+		},
+		"required": ["seed", "stock", "trials"],
+		"additionalProperties": false
+	}
+}
