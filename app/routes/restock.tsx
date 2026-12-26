@@ -125,14 +125,14 @@ export default function Restock({ loaderData }: Route.ComponentProps) {
 							<strong>Request saved.</strong> You can close this page and return
 							to <code>/restock</code> with the same account.
 						</p>
-						{demo ? (
+						{demo && loaderData.workerCommand ? (
 							<div className="space-y-2">
 								<p>
-									Run the worker once in a terminal in the app directory. The
-									app can be stopped while it runs.
+									Run this command in the app directory to finish just this
+									forecast. The app can be stopped while it runs.
 								</p>
 								<code className="bg-muted block rounded-md p-3 text-sm break-all">
-									node tests/mocks/restock-worker.ts
+									{loaderData.workerCommand}
 								</code>
 							</div>
 						) : null}

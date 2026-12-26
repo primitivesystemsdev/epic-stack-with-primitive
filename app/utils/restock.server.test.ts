@@ -63,6 +63,7 @@ test('a lost reply can be recovered after the worker finishes', async () => {
 	const lost = await view(owner)
 	expect(lost).toMatchObject({
 		state: 'unconfirmed',
+		workerCommand: null,
 		stock: 300,
 		canRetry: true,
 	})
@@ -85,6 +86,7 @@ test('a lost reply can be recovered after the worker finishes', async () => {
 	expect(await send(owner, saved.revision, 'check')).toHaveRedirect('/restock')
 	expect(await view(owner)).toMatchObject({
 		state: 'succeeded',
+		workerCommand: null,
 		stockouts: 49415,
 	})
 	expect(await prisma.restockReport.count()).toBe(1)
@@ -100,6 +102,12 @@ test('a pending request stays pending until the worker runs', async () => {
 	expect(await prisma.restockReport.count()).toBe(0)
 	await send(owner, revision, 'start', '600')
 	const saved = await view(owner)
+	const { runId } = await prisma.restockReport.findFirstOrThrow()
+	expect(saved.workerCommand).toBe(
+		`node tests/mocks/restock-worker.ts --run ${runId}`,
+	)
+	const other = await signIn()
+	expect((await view(other)).workerCommand).toBeNull()
 	await send(owner, saved.revision, 'check')
 	expect((await view(owner)).state).toBe('pending')
 	await expect(send(owner, revision, 'start', '300')).rejects.toMatchObject({
@@ -176,6 +184,7 @@ test('an unexpected version keeps the receipt for review without fetching its ou
 	const saved = await view(owner)
 	expect(saved).toMatchObject({ state: 'review', canRetry: false })
 	expect(saved).not.toHaveProperty('runId')
+	expect(saved.workerCommand).toBeNull()
 	expect((await prisma.restockReport.findFirstOrThrow()).runId).toBe(id)
 	for (const intent of ['check', 'retry']) {
 		await expect(send(owner, saved.revision, intent)).rejects.toMatchObject({

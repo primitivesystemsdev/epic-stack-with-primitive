@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const worker = new URL('./restock-worker.ts', import.meta.url).href
 const key = 'synthetic-restart-check'
@@ -48,6 +49,21 @@ function run(name, args = [], lose = false) {
 	return { reply, log: (text) => console.log(`[pid ${result.pid}] ${text}`) }
 }
 
+function cli(...args) {
+	const result = spawnSync(
+		process.execPath,
+		['--experimental-strip-types', fileURLToPath(worker), ...args],
+		{
+			cwd: scratch,
+			env: { NODE_ENV: 'development', NODE_NO_WARNINGS: '1' },
+			encoding: 'utf8',
+			timeout: 30_000,
+		},
+	)
+	assert.ifError(result.error)
+	return result
+}
+
 try {
 	const first = run('accept', [key, 300], true)
 	assert.equal(first.reply, undefined)
@@ -78,6 +94,18 @@ try {
 	const after = run('lookup', [lost.id])
 	assert.deepEqual(after.reply, saved.reply)
 	after.log('verified the original result was unchanged')
+
+	// The second shop can finish its own forecast without taking the first one.
+	const older = run('accept', ['older-shop', 0]).reply
+	const mine = run('accept', ['second-shop', 600]).reply
+	assert.equal(cli('--run', mine.id).status, 0)
+	assert.equal(run('lookup', [mine.id]).reply.output.stockouts, 0)
+	assert.equal(cli('--run', mine.id).stdout.trim(), 'already finished')
+	assert.equal(cli('--run').status, 1)
+	assert.equal(cli('--run', 'run_' + '0'.repeat(32)).status, 1)
+	assert.equal(run('lookup', [older.id]).reply.status, 'queued')
+	assert.equal(cli().status, 0)
+	assert.equal(run('lookup', [older.id]).reply.output.stockouts, 100_000)
 
 	const rest = run('workNext')
 	assert.equal(rest.reply, 'idle')
