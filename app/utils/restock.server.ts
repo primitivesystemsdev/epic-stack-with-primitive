@@ -31,6 +31,14 @@ export async function restockView(ownerId: string) {
 	// Only these fields can reach the browser. Loading this page never sends work.
 	return {
 		demo: target.demo,
+		// Only a pending mock run gets a copyable command. Keep hosted IDs private.
+		workerCommand:
+			target.demo &&
+			!report?.terminal &&
+			report?.runId &&
+			/^run_[0-9a-f]{32}$/.test(report.runId)
+				? `node tests/mocks/restock-worker.ts --run ${report.runId}`
+				: null,
 		revision,
 		stock: report?.stock,
 		stockouts: report?.stockouts,

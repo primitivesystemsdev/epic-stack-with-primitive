@@ -50,25 +50,24 @@ test ! -e .env && cp -n .env.example .env &&
    `shop@example.com`. The dev terminal prints the mock verification email.
    Finish signup and select **Open your forecast** on the home page, or go
    straight to `/restock` if you're already signed in.
-2. Leave **Units on hand** at 300 and select **Start forecast**. Once the app
-   shows **Request saved**, close the tab and stop the server with Ctrl+C.
-3. In the same project directory run the worker once, then restart the app.
-
-   ```sh
-   node tests/mocks/restock-worker.ts
-   npm run dev
-   ```
-
+2. Leave **Units on hand** at 300 and select **Start forecast**. When you see
+   **Request saved**, copy the worker command, including the ID after `--run`.
+   Close the tab and stop the server with Ctrl+C.
+3. Run the copied command in the same checkout to finish just this forecast.
+   Restart the app with `npm run dev`.
 4. As the same user, go to `/restock` and select **Check result**. Demand exceeded
    stock in **49,415 of 100,000** simulated months. Refreshing the page shows
-   the saved answer. Running the worker again prints `idle` if nothing else is
-   queued.
+   the saved answer. The same command now prints `already finished`.
+
+Without an ID, `node tests/mocks/restock-worker.ts` processes the oldest
+pending forecast across all local accounts. It prints `idle` if none remain.
 
 To lose the reply on purpose, start the app with
 `RESTOCK_LOSE_REPLY=true npm run dev` in a POSIX shell. Sign up as a different
-local user. Start a report, then stop the app when it says the request may have
-arrived. Repeat step 3. Select **Retry the same request** within one hour, then
-**Check result**. The retry recovers the original run even after it finishes.
+local user and start a report. When the app says the request may have arrived,
+select **Retry the same request** within one hour. This mock saved the first
+request, so the retry returns its ID. Once you see **Request saved**, copy the
+command and finish steps 2–4.
 
 ## Run the forecast with a local worker
 

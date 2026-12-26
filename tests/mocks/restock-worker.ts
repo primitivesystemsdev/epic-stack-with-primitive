@@ -53,14 +53,21 @@ export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
 	}
 }
 
-export function workNext() {
+export function workNext(id?: string) {
 	const db = queue()
-	const row = db
-		.prepare(
-			'SELECT id, stock FROM runs WHERE output IS NULL ORDER BY rowid LIMIT 1',
-		)
-		.get()
-	if (!row) return 'idle'
+	const row =
+		id === undefined
+			? db
+					.prepare(
+						'SELECT id, stock FROM runs WHERE output IS NULL ORDER BY rowid LIMIT 1',
+					)
+					.get()
+			: db.prepare('SELECT id, stock, output FROM runs WHERE id = ?').get(id)
+	if (!row) {
+		if (id === undefined) return 'idle'
+		throw new Error('Forecast not found. Check the original app directory.')
+	}
+	if (row.output) return 'already finished'
 
 	const output = forecast({ stock: Number(row.stock) })
 	db.prepare(
@@ -69,4 +76,18 @@ export function workNext() {
 	return output
 }
 
-if (import.meta.main) console.log(workNext())
+if (import.meta.main) {
+	const [flag, id, ...extra] = process.argv.slice(2)
+	if (flag === undefined) {
+		console.log(workNext())
+	} else if (
+		flag === '--run' &&
+		id &&
+		/^run_[0-9a-f]{32}$/.test(id) &&
+		extra.length === 0
+	) {
+		console.log(workNext(id))
+	} else {
+		throw new Error('Usage: node tests/mocks/restock-worker.ts [--run ID]')
+	}
+}
