@@ -11,7 +11,15 @@ with a second local account.
 
 ## Check recovery without installing packages
 
-From the root of a checkout with Node 22.24.0, run
+You can run this check and the [standalone worker](#run-the-forecast-with-a-local-worker)
+without cloning the app. Download `restock-worker-df96ec3b.zip` and
+`SHA256SUMS` from the [restock worker release][download]. In the download
+folder, run `shasum -a 256 -c SHA256SUMS` on macOS or
+`sha256sum -c SHA256SUMS` on Linux. Check for `OK` before extracting the zip.
+
+From the extracted `restock-worker` folder or the root of a checkout, run
+the following with Node 22.24.0 or 24.24.0. Choose 24.24.0 if you also want
+to run the standalone worker.
 
 ```sh
 node --experimental-strip-types --test tests/mocks/inventory-job.test.mjs &&
@@ -32,6 +40,9 @@ local Primitive worker](#run-the-forecast-with-a-local-worker) without setting
 up Prisma or signing in.
 
 ## Try it locally
+
+The web app needs the full checkout. If you downloaded the small zip,
+[skip to the standalone worker](#run-the-forecast-with-a-local-worker).
 
 Use a clean checkout on a private development machine with Node 22.24.0 and its
 bundled npm 10.9.9. Use the supplied mock settings and synthetic data. No
@@ -72,10 +83,10 @@ command and finish steps 2–4.
 ## Run the forecast with a local worker
 
 On macOS or Linux, open a separate shell with npm 11 and either Node 24.24+ on
-24.x or 26.15.1+ on 26.x. From the checkout root, review [`forecast`][job]
-first. The commands copy it into a new private directory under your home folder
-and download the worker from npm. Save the printed path. You won't need an
-account or API key.
+24.x or 26.15.1+ on 26.x. Start in the extracted `restock-worker` folder or
+the checkout root. Review [`forecast`][job] first. These commands copy it into
+a new private directory under your home folder and download the worker from
+npm. Save the printed path. You won't need an account or API key.
 
 ```sh
 demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
@@ -83,12 +94,15 @@ demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
   cd "$demo" &&
   pwd -P &&
   npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.27.0 --init --from './inventory.mts#forecast' &&
+  node first-job/worker.mjs check-module &&
   printf '%s' '{"stock":300}' > stock.json &&
   node first-job/worker.mjs request monday --input-file stock.json
 ```
 
-Once you see `pending`, close the terminal. Keep this directory and the original
-`stock.json`. The Epic app's `workNext` reads a separate mock queue.
+The module check imports the job without running the forecast. When the last
+line shows `{"id":"monday","status":"pending"}`, you can close the terminal.
+Keep this directory and the exact bytes of `stock.json`. The Epic app's
+`workNext` reads a separate mock queue.
 
 ### What if the terminal closed before I got the answer?
 
@@ -206,6 +220,8 @@ The [job][job] and mock share a calculation adapted from the
 [original inventory.ts][original], copyright © 2026 Agentic Commerce Inc., under
 the [MIT terms](LICENSE.md).
 
+[download]:
+	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/restock-worker-df96ec3b
 [job]: jobs/inventory.ts
 [original]:
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
