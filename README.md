@@ -6,8 +6,8 @@ have another process finish it. Sign back in and recover the answer, even if the
 first response never reached the app.
 
 With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
-That’s a 49.415% chance under the toy demand model. Try a different quantity
-with a second local account.
+That’s a 49.415% chance under the toy demand model. [Try 320 units with
+one command](#would-20-more-units-help) or use a second local account in the app.
 
 ## Check recovery without installing packages
 
@@ -94,13 +94,32 @@ The local receipt check never starts work and is unavailable in hosted mode.
 
 On macOS or Linux, open a separate shell with Node 24.24+ on 24.x or 26.15.1+
 on 26.x. Start in the extracted `restock-worker` folder or the checkout root.
-Review [`forecast`][job] first. This copies it into a new private directory
-under your home folder. Save the printed path. You won't need an account or
-API key.
+Review [`forecast`][job] first. It runs with your local permissions.
+Already saved `monday`? [Check it first](#what-if-the-terminal-closed-before-i-got-the-answer).
 
-The block uses npm 11 to download the worker. Already have
-[gh first-worker v1.16.0](https://github.com/primitivesystemsdev/gh-first-worker/releases/tag/v1.16.0)?
-Replace just the `npx` line with `gh first-worker init './inventory.mts#forecast' &&`
+### Would 20 more units help?
+
+With GitHub CLI, try another quantity without setting up the app. For a
+fresh install, [review the extension](https://github.com/primitivesystemsdev/gh-first-worker/blob/13c222c701b9e6cfad5c9fc6094ea18b9a953a09/README.md#install)
+and run `gh extension install primitivesystemsdev/gh-first-worker --pin v1.19.0`.
+Already have v1.19.0? Run the comparison offline.
+
+```sh
+printf '%s' '{"stock":320}' | gh first-worker try './jobs/inventory.ts#forecast'
+```
+
+Look for `"after":"succeeded"`. Out of the same 100,000 simulated months,
+the shop runs short in **26,785** with 320 units, down from **49,415** with
+300. The command removes its temporary queue before printing the result.
+It doesn't read or change a saved forecast.
+
+### Keep a forecast after the terminal closes
+
+The block below copies the calculation into a new private directory under
+your home folder. Save the printed path. No Primitive account or API key is needed.
+
+The block uses npm 11 to download the worker. If you have the extension
+above, replace just the `npx` line with `gh first-worker init './inventory.mts#forecast' &&`
 to use the installed copy offline. Choose one setup path.
 
 ```sh
@@ -108,7 +127,7 @@ demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
   cp jobs/inventory.ts "$demo/inventory.mts" &&
   cd "$demo" &&
   pwd -P &&
-  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.42.1 --init --from './inventory.mts#forecast' &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.48.0 --init --from './inventory.mts#forecast' &&
   node first-job/worker.mjs check-module &&
   printf '%s' '{"stock":300}' > stock.json &&
   node first-job/worker.mjs request monday --input-file stock.json
