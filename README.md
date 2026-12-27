@@ -9,17 +9,33 @@ With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
 That’s a 49.415% chance under the toy demand model. [Try your own stock
 level](#try-your-own-stock-level) or use a second local account in the app.
 
+## Try your own stock level
+
+Download `restock-worker-v2.zip` and `SHA256SUMS` from the [restock worker
+release][download] into an empty folder. Run `shasum -a 256 -c SHA256SUMS`
+on macOS or `sha256sum -c SHA256SUMS` on Linux. Check for `OK` before
+extracting the zip. The older `restock-worker-df96ec3b.zip` ignores
+`--stock` and always checks 300 units.
+
+Open the extracted `restock-worker` folder or use the current checkout.
+With Node 22.24.0 or 24.24.0, try any whole number from 0 to 600.
+No npm install, account or network access is needed.
+
+```sh
+node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
+```
+
+The same lookup as **Check local receipt** in the app finds the queued ID
+without another submission. A worker finishes just that ID. With 320 units,
+look for `"stock":320` and `"stockouts":26785`. That’s 22,630 fewer shortfalls
+than with 300 units in the same simulation. This deletes its temporary queue.
+To [keep a forecast](#keep-a-forecast-after-the-terminal-closes), use the
+standalone worker.
+
 ## Check recovery without installing packages
 
-You can run this check and the [standalone worker](#run-the-forecast-with-a-local-worker)
-without cloning the app. Download `restock-worker-df96ec3b.zip` and
-`SHA256SUMS` from the [restock worker release][download]. In the download
-folder, run `shasum -a 256 -c SHA256SUMS` on macOS or
-`sha256sum -c SHA256SUMS` on Linux. Check for `OK` before extracting the zip.
-
-From the extracted `restock-worker` folder or the root of a checkout, run
-the following with Node 22.24.0 or 24.24.0. Choose 24.24.0 if you also want
-to run the standalone worker.
+Run both checks in the same folder. Use Node 24.24.0 if you also want to
+try the [standalone worker](#run-the-forecast-with-a-local-worker).
 
 ```sh
 node --experimental-strip-types --test tests/mocks/inventory-job.test.mjs &&
@@ -38,24 +54,6 @@ quantity to 301 leaves the original answer intact.
 Look for `Restart check passed`. To use the calculation in your own app, [try a
 local Primitive worker](#run-the-forecast-with-a-local-worker) without setting
 up Prisma or signing in.
-
-### Try your own stock level
-
-From the current checkout, try any whole number from 0 to 600 with Node
-22.24.0 or 24.24.0. The older `restock-worker-df96ec3b.zip` ignores arguments
-and always tests 300 units. In that zip use the [standalone
-comparison](#would-20-more-units-help).
-
-```sh
-node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
-```
-
-The same lookup as **Check local receipt** in the app finds the queued ID
-without another submission. A worker finishes just that ID. With 320 units,
-look for `"stock":320` and `"stockouts":26785`. That’s 22,630 fewer shortfalls
-than with 300 units in the same simulation. This deletes its temporary queue.
-To [keep a forecast](#keep-a-forecast-after-the-terminal-closes), use the
-standalone worker.
 
 ## Try it locally
 
@@ -344,7 +342,7 @@ The [job][job] and mock share a calculation adapted from the
 the [MIT terms](LICENSE.md).
 
 [download]:
-	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/restock-worker-df96ec3b
+	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/stock-restart-v2
 [job]: jobs/inventory.ts
 [original]:
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
