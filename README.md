@@ -93,7 +93,7 @@ demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
   cp jobs/inventory.ts "$demo/inventory.mts" &&
   cd "$demo" &&
   pwd -P &&
-  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.27.0 --init --from './inventory.mts#forecast' &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.42.1 --init --from './inventory.mts#forecast' &&
   node first-job/worker.mjs check-module &&
   printf '%s' '{"stock":300}' > stock.json &&
   node first-job/worker.mjs request monday --input-file stock.json
@@ -106,7 +106,12 @@ Keep this directory and the exact bytes of `stock.json`. The Epic app's
 
 ### What if the terminal closed before I got the answer?
 
-Reopen the printed directory with the same Node version. Don't repeat `request`,
+Reopen the printed directory with the same Node version. If a backup has
+a journal, WAL or shared memory file without `first-job/requests.sqlite`, keep the files
+together and find the original queue or a consistent backup. Stop until
+you have the original database.
+
+Don't repeat `request`,
 which can start a new forecast if the first request is missing. Run
 
 ```sh
@@ -186,12 +191,78 @@ job locally. It doesn't run the simulation, upload code or activate a version.
 Starting or retrying can spend workspace credit. The checks above run
 locally. The no-key trial can't run this job.
 
-To use managed execution, get approval to deploy the reviewed [inventory
-job][job] in a dedicated development project. Use the CLI steps in
-[project setup][setup] from the private directory you printed above. Use
-`"$P"` for the CLI and the two files you just verified. Stop after checking
-the active version. The Python client in that guide is separate from this app.
+### Activate the reviewed job
 
+Stay in the private directory from the offline check with `P` set to the
+signed CLI. Replace `PROJECT_ID` with the dedicated development project ID
+from [Settings](https://primitivesystems.dev/console/settings). Use an unused
+profile. Keep this function in the same shell for every step.
+
+```sh
+epic_inventory_cli() {
+  JOBS_API_URL=https://primitivesystems.dev "${P:?}" "$@" \
+    --project PROJECT_ID --environment development --profile epic-inventory --json
+}
+```
+
+With permission, request access for the upload.
+
+```sh
+epic_inventory_cli login --scopes read,deploy
+```
+
+A pending login exits 1. Check the project, environment, scopes and
+`userCode` at `verificationUrl` before approving. Replace `OP_ID` with
+`operationId`. Resume the same ID if still pending. Stop on denial or expiry.
+
+```sh
+epic_inventory_cli resume OP_ID --wait 90 &&
+  epic_inventory_cli doctor --connect
+```
+
+Expect `approved`, then `ok`. Verify the workspace and project against
+Settings. Keep both JSON files private. Stop on mismatches or errors.
+
+```sh
+(set -C; epic_inventory_cli deploy --dry-run jobs/inventory.ts > preview.json)
+```
+
+Check `preview.json` for the exact origin, development project, both files
+and the offline build digest. Expect `inventory`, 120 seconds, two attempts
+and 360 reserved seconds. **Get approval to upload and replace the active version.**
+Replace `PLAN_ID` with the approved `planId` from this preview. Use it once
+before `expiresAt` (15 minutes).
+
+```sh
+(
+  set -eC
+  approved=PLAN_ID
+  test "$approved" = "$(node -p 'require("./preview.json").planId')" &&
+    epic_inventory_cli deploy --apply "$approved" > deployed.json
+)
+```
+
+Read `deployed.json` and check the current version. If the reply was lost,
+leave the files in place. Never repeat the upload to get a receipt.
+
+```sh
+epic_inventory_cli jobs
+```
+
+Look for an `active` receipt with the approved plan, scope and digest.
+Find `inventory` in `items`. Its `activeVersionId` must equal the receipt's
+`versionId`. Check that version's digest under `versions`. Stop on a missing
+entry or mismatch. This list doesn't identify the deployment plan.
+
+If the receipt is missing or incomplete, stop before running. An operator
+using CLI 0.2.0 can inspect the original `~/.primitivectl/plans/PLAN_ID.json`
+privately. Check the plan ID, target and manifest digest. A saved `uploadId`
+identifies the uploaded version. Only a matching `result` records confirmed
+activation. Don't infer success from the digest alone or share the plan file.
+
+### Start from the app
+
+Return to the full Epic Stack checkout in a separate shell.
 Get permission to run the active version. Stay in demo mode if approval is
 limited to an exact version. A deployment can change the active version after
 the preflight check.
@@ -227,5 +298,3 @@ the [MIT terms](LICENSE.md).
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
 [recovery]:
 	https://github.com/primitivesystemsdev/epic-stack-with-primitive/blob/c58cc49b09631a011682e04b933cb3876882fa24/README.md#what-if-the-terminal-closed-before-i-got-the-answer
-[setup]:
-	https://github.com/primitivesystemsdev/examples/blob/501c69e1a27ae2cb7bec5551b57c5279df9c1f4b/python/README.md#connect-a-development-project
