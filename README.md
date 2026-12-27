@@ -6,8 +6,8 @@ have another process finish it. Sign back in and recover the answer, even if the
 first response never reached the app.
 
 With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
-That’s a 49.415% chance under the toy demand model. [Try 320 units with
-one command](#would-20-more-units-help) or use a second local account in the app.
+That’s a 49.415% chance under the toy demand model. [Try your own stock
+level](#try-your-own-stock-level) or use a second local account in the app.
 
 ## Check recovery without installing packages
 
@@ -38,6 +38,24 @@ quantity to 301 leaves the original answer intact.
 Look for `Restart check passed`. To use the calculation in your own app, [try a
 local Primitive worker](#run-the-forecast-with-a-local-worker) without setting
 up Prisma or signing in.
+
+### Try your own stock level
+
+From the current checkout, try any whole number from 0 to 600 with Node
+22.24.0 or 24.24.0. The older `restock-worker-df96ec3b.zip` ignores arguments
+and always tests 300 units. In that zip use the [standalone
+comparison](#would-20-more-units-help).
+
+```sh
+node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
+```
+
+The same lookup as **Check local receipt** in the app finds the queued ID
+without another submission. A worker finishes just that ID. With 320 units,
+look for `"stock":320` and `"stockouts":26785`. That’s 22,630 fewer shortfalls
+than with 300 units in the same simulation. This deletes its temporary queue.
+To [keep a forecast](#keep-a-forecast-after-the-terminal-closes), use the
+standalone worker.
 
 ## Try it locally
 

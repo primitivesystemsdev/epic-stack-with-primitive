@@ -16,9 +16,20 @@ import { fileURLToPath } from 'node:url'
 const worker = new URL('./restock-worker.ts', import.meta.url).href
 const key = 'synthetic-restart-check'
 const output = { trials: 100_000, stockouts: 49_415, totalShortfall: 1_319_085 }
+const [flag, units, ...extra] = process.argv.slice(2)
+if (
+	flag !== undefined &&
+	(flag !== '--stock' ||
+		!/^\d+(?:\.0+)?$/.test(units ?? '') ||
+		Number(units) > 600 ||
+		extra.length)
+) {
+	console.error('Usage: check-restart.mjs [--stock 0..600]')
+	process.exit(1)
+}
 const scratch = mkdtempSync(join(tmpdir(), 'restock-check-'))
 
-// Only the test can see the lost reply. It opens this file after retrying.
+// Only the test can see the lost reply. It opens this file after recovery.
 const child = `
 	import { writeFileSync } from 'node:fs'
 	const [url, name, args, lose] = process.argv.slice(2)
@@ -71,7 +82,35 @@ function cli(...args) {
 	return result
 }
 
-try {
+// Follow the app's Check local receipt path without retrying the submission.
+function checkStock(stock) {
+	const first = run('accept', [key, stock], true)
+	assert.equal(first.reply, undefined)
+	first.log(`accepted ${stock} units and exited before returning a receipt`)
+
+	const other = stock === 600 ? 599 : stock + 1
+	assert.equal(run('findAccepted', [key, other]).reply, null)
+	const receipt = run('findAccepted', [key, stock])
+	const id = receipt.reply
+	assert.match(id, /^run_[0-9a-f]{32}$/)
+	assert.equal(run('lookup', [id]).reply.status, 'queued')
+	receipt.log(`recovered ${id} without submitting again`)
+
+	const work = run('workNext', [id])
+	assert.equal(work.reply.trials, output.trials)
+	work.log('finished the recovered forecast')
+	const saved = run('lookup', [id])
+	assert.equal(saved.reply.id, id)
+	assert.equal(saved.reply.status, 'succeeded')
+	assert.deepEqual(saved.reply.output, work.reply)
+	const lost = JSON.parse(readFileSync(join(scratch, 'lost.json'), 'utf8'))
+	assert.deepEqual(lost, { id, first: true })
+	assert.equal(run('findAccepted', [key, stock]).reply, id)
+	saved.log('read the saved forecast')
+	console.log(JSON.stringify({ stock, ...saved.reply.output }))
+}
+
+function checkRestart() {
 	// A different checkout or missing disk must not look like an idle worker.
 	const missing = cli()
 	assert.equal(missing.status, 1)
@@ -137,6 +176,11 @@ try {
 	const rest = run('workNext')
 	assert.equal(rest.reply, 'idle')
 	rest.log('found no work left in the queue')
+}
+
+try {
+	if (units === undefined) checkRestart()
+	else checkStock(Number(units))
 } finally {
 	rmSync(scratch, { recursive: true, force: true })
 }
