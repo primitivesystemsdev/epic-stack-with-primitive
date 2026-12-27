@@ -74,9 +74,10 @@ export async function updateRestock(ownerId: string, form: FormData) {
 	let saved = report
 	if (intent === 'start' && !report) {
 		const stock = form.get('stock')
+		// Accept 0354 and 354.00 without rounding a fractional count.
 		if (
 			typeof stock !== 'string' ||
-			!/^(0|[1-9]\d{0,2})$/.test(stock) ||
+			!/^\d+(?:\.0+)?$/.test(stock) ||
 			Number(stock) > 600
 		) {
 			throw new Response('Enter a whole number from 0 to 600.', { status: 400 })
