@@ -202,7 +202,7 @@ put these three files in an empty folder.
 - `sample.json`, one synthetic input with a known answer. Keep input and
   result under 256 KiB each, both plain JSON.
 - [`check-report.mjs`](tests/mocks/check-report.mjs) from this checkout.
-  It assumes one trusted user and prints the full result. Keep it offline.
+  It assumes one trusted user. Keep it offline and the results private.
 
 For a quick check, put this in `report.mts` and save `[30,45,75]` in
 `sample.json`. The answer should be `{"hours":2.5}`.
@@ -238,6 +238,21 @@ node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 --input-file
 ```
 
 Run `node check-report.mjs read` again, including after a timeout or lost reply.
+
+To use the answer in another script, run `node check-report.mjs export`.
+It makes the same read-only GET. Only a completed report can create
+`report-1.json` beside the script. It contains just the result,
+`{"hours":2.5}` for the sample. A pending or unconfirmed request exits
+with an error.
+
+The export needs a filesystem that supports hard links. It finishes writing
+before publishing the file and never replaces an existing name. If interrupted,
+check `report-1.json` first. Ignore any leftover `.report-1-*` staging folder.
+If the file is missing, rerun only `export`.
+
+If your copy only knows `save` and `read`, update just
+[`check-report.mjs`](tests/mocks/check-report.mjs) and keep the original queue.
+
 For an app on a supported Node version, see **Let a web request start work**
 in the generated `first-job/README.md`. Supply your own session, ownership,
 approval and CSRF checks, and select only the result fields the owner can see.
