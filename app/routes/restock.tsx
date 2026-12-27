@@ -42,7 +42,9 @@ export const meta: Route.MetaFunction = () => [
 export default function Restock({ loaderData }: Route.ComponentProps) {
 	const { demo, revision, stock, stockouts, state, canRetry, warning } =
 		loaderData
-	const busy = useNavigation().state !== 'idle'
+	const navigation = useNavigation()
+	const busy = navigation.state !== 'idle'
+	const intent = navigation.formData?.get('intent')
 	return (
 		<main className="container mx-auto max-w-xl space-y-6 px-5 py-12">
 			<div className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-2 border-b pb-3 text-sm">
@@ -101,7 +103,18 @@ export default function Restock({ loaderData }: Route.ComponentProps) {
 						</p>
 					</>
 				) : null}
-				{state === 'unconfirmed' ? (
+				{state === 'unconfirmed' && demo ? (
+					<>
+						<p>
+							Check whether the local queue already accepted this request.
+							This can restore a receipt without starting a forecast.
+						</p>
+						<Button type="submit" disabled={busy} name="intent" value="recover">
+							{intent === 'recover' ? 'Checking…' : 'Check local receipt'}
+						</Button>
+					</>
+				) : null}
+				{state === 'unconfirmed' && (canRetry || !demo) ? (
 					canRetry ? (
 						<>
 							<p>
@@ -109,7 +122,7 @@ export default function Restock({ loaderData }: Route.ComponentProps) {
 								if the first request never got there.
 							</p>
 							<Button type="submit" disabled={busy} name="intent" value="retry">
-								{busy ? 'Retrying…' : 'Retry the same request'}
+								{intent === 'retry' ? 'Retrying…' : 'Retry the same request'}
 							</Button>
 						</>
 					) : (
