@@ -1,6 +1,6 @@
 // A separate, local stand-in for the service. No access to the app database.
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { forecast } from '../../jobs/inventory.ts'
 
@@ -8,20 +8,39 @@ export { forecast }
 
 const queueFile = '.cache/restock.db'
 let store: DatabaseSync | undefined
-function queue() {
+
+// Only a submission can create the queue. Check the file even with an open handle.
+function queue({ create = false } = {}) {
+	const inMemory = process.env.NODE_ENV === 'test'
+	if (!inMemory && !existsSync(queueFile)) {
+		if (!create || store) return null
+		// Opening a new database here can discard a journal from a partial restore.
+		for (const suffix of ['-journal', '-wal', '-shm']) {
+			if (existsSync(queueFile + suffix)) throw missingQueue()
+		}
+		mkdirSync('.cache', { recursive: true })
+	}
 	if (store) return store
-	mkdirSync('.cache', { recursive: true })
-	const path = process.env.NODE_ENV === 'test' ? ':memory:' : queueFile
-	store = new DatabaseSync(path)
-	store.exec(`CREATE TABLE IF NOT EXISTS runs (
-		id TEXT PRIMARY KEY, key TEXT UNIQUE, stock INTEGER, output TEXT,
-		createdAt TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), finishedAt TEXT
-	)`)
-	return store
+	const db = new DatabaseSync(inMemory ? ':memory:' : queueFile)
+	if (create || inMemory) {
+		db.exec(`CREATE TABLE IF NOT EXISTS runs (
+			id TEXT PRIMARY KEY, key TEXT UNIQUE, stock INTEGER, output TEXT,
+			createdAt TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), finishedAt TEXT
+		)`)
+	}
+	store = db
+	return db
+}
+
+function missingQueue() {
+	return new Error(
+		`Missing ${queueFile}. Check the original app directory and disk.`,
+	)
 }
 
 export function accept(key: string, stock: number) {
-	const db = queue()
+	const db = queue({ create: true })
+	if (!db) throw missingQueue()
 	const saved = db
 		.prepare(
 			'INSERT INTO runs (id, key, stock) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING',
@@ -52,7 +71,7 @@ export function findAccepted(key: string, stock: number) {
 
 export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
 	const row = queue()
-		.prepare('SELECT createdAt, finishedAt, output FROM runs WHERE id = ?')
+		?.prepare('SELECT createdAt, finishedAt, output FROM runs WHERE id = ?')
 		.get(id)
 	if (!row) return null
 	const receipt = {
@@ -73,6 +92,7 @@ export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
 
 export function workNext(id?: string) {
 	const db = queue()
+	if (!db) throw missingQueue()
 	const row =
 		id === undefined
 			? db
