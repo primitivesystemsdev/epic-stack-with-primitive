@@ -9,6 +9,9 @@ With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
 That’s a 49.415% chance under the toy demand model. [Try your own stock
 level](#try-your-own-stock-level) or use a second local account in the app.
 
+Already have a slow report? [Try your own TypeScript function](#try-your-own-typescript-function)
+and read its saved answer after the caller exits.
+
 ## Try your own stock level
 
 Download `restock-worker-v2.zip` and `SHA256SUMS` from the [restock worker
@@ -181,6 +184,63 @@ Use a new ID and file for a different quantity from 0 to 600.
 
 Already using 0.8.1 or 0.12.0? Keep that queue and follow its
 [original recovery guide][recovery].
+
+## Try your own TypeScript function
+
+The Epic Stack app runs on Node 22 and accepts stock counts. For a different
+report, use a separate folder on a private, persistent disk. This check calls
+a Fetch handler directly. It opens no port and leaves `/restock` unchanged.
+
+Use macOS or Linux, Node 24.24+ on 24.x or 26.15.1+ on 26.x, and the
+[GitHub CLI extension above](#would-20-more-units-help). For a **new** job,
+put these three files in an empty folder.
+
+- `report.mts`, a copy of your self-contained TypeScript function. Replace
+  `buildReport` below with its named export. Review the whole file first.
+  The module check runs top-level code with your permissions. Use a pure
+  calculation because interrupted work can repeat.
+- `sample.json`, one synthetic input with a known answer. Keep input and
+  result under 256 KiB each, both plain JSON.
+- [`check-report.mjs`](tests/mocks/check-report.mjs) from this checkout.
+  It assumes one trusted user and prints the full result. Keep it offline.
+
+For a quick check, put this in `report.mts` and save `[30,45,75]` in
+`sample.json`. The answer should be `{"hours":2.5}`.
+
+```ts
+export function buildReport(minutes: number[]) {
+	return { hours: minutes.reduce((sum, value) => sum + value, 0) / 60 }
+}
+```
+
+For your own calculation, use a fresh folder and a matching sample.
+In that folder, run setup once. Skip the separate `demo-1` exercise.
+
+```sh
+gh first-worker init './report.mts#buildReport' &&
+  node first-job/worker.mjs check-module
+```
+
+After `{"status":"loaded"}`, run `node check-report.mjs save` once.
+The POST saves `report-1`. After `202`, close the terminal. Even if you missed
+the reply, reopen the same folder with the same files and run
+`node check-report.mjs read`. This GET never submits a job.
+
+- **202 pending** can also mean a worker is busy. If you're unsure, wait
+  and read again. Once you know no worker is active, run the command
+  below. Allow two minutes for a 90-second report and keep the process open.
+- **200 succeeded**? Compare `result` with your expected answer. Skip the worker.
+- **Anything else**? Stop and check the original folder, code and exact input
+  bytes. Never repeat the POST to recover a reply.
+
+```sh
+node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 --input-file sample.json
+```
+
+Run `node check-report.mjs read` again, including after a timeout or lost reply.
+For an app on a supported Node version, see **Let a web request start work**
+in the generated `first-job/README.md`. Supply your own session, ownership,
+approval and CSRF checks, and select only the result fields the owner can see.
 
 ## Where the state lives
 
