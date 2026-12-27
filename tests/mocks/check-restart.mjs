@@ -1,7 +1,14 @@
 // Replays the mock worker across separate processes. Synthetic data only.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,6 +72,26 @@ function cli(...args) {
 }
 
 try {
+	// A different checkout or missing disk must not look like an idle worker.
+	const missing = cli()
+	assert.equal(missing.status, 1)
+	assert.match(missing.stderr, /Missing \.cache\/restock\.db/)
+	const id = 'run_' + '0'.repeat(32)
+	assert.equal(cli('--run', id).status, 1)
+	assert.equal(run('lookup', [id]).reply, null)
+	const file = join(scratch, '.cache', 'restock.db')
+	assert.equal(existsSync(file), false)
+
+	// A first request can create a queue only in a clean directory.
+	mkdirSync(join(scratch, '.cache'), { recursive: true })
+	for (const suffix of ['-journal', '-wal', '-shm']) {
+		writeFileSync(file + suffix, 'keep')
+		assert.throws(() => run('accept', [key, 300]), /Missing \.cache\/restock\.db/)
+		assert.equal(existsSync(file), false)
+		assert.equal(readFileSync(file + suffix, 'utf8'), 'keep')
+		rmSync(file + suffix)
+	}
+
 	const first = run('accept', [key, 300], true)
 	assert.equal(first.reply, undefined)
 	first.log('accepted 300 units and exited before returning a receipt')

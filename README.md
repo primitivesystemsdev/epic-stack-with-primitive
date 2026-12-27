@@ -72,6 +72,12 @@ test ! -e .env && cp -n .env.example .env &&
 
 Without an ID, `node tests/mocks/restock-worker.ts` processes the oldest
 pending forecast across all local accounts. It prints `idle` if none remain.
+If the worker reports a missing `.cache/restock.db`, stop. Run it from the
+same checkout root as the app, with the original queue on the same disk.
+Don't start another forecast to recreate the file. If you find
+`restock.db-journal`, `restock.db-wal` or `restock.db-shm` without the
+database, stop the app and worker. Keep the files together and find a
+consistent backup before continuing.
 
 To lose the reply on purpose, start the app with
 `RESTOCK_LOSE_REPLY=true npm run dev` in a POSIX shell. Sign up as a different
