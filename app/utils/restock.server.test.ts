@@ -181,6 +181,25 @@ test('a second tab cannot start another report after the retry window', async ()
 	).rejects.toMatchObject({ status: 409 })
 	expect(await prisma.restockReport.count()).toBe(1)
 	expect(workNext()).toBe('idle')
+
+	// Reading the accepted mock request is still safe after retries expire.
+	const other = await signIn()
+	for (const attempt of [
+		() => send(other, saved.revision, 'recover'),
+		() => send(owner, saved.revision, 'recover', '101'),
+	]) {
+		await expect(attempt()).rejects.toMatchObject({ status: 409 })
+	}
+	const post = vi.fn(() => HttpResponse.error())
+	server.use(http.post('https://inventory.invalid/v1/jobs/inventory/runs', post))
+	expect(await send(owner, saved.revision, 'recover')).toHaveRedirect('/restock')
+	const restored = await view(owner)
+	expect(restored.state).toBe('pending')
+	await send(owner, restored.revision, 'check')
+	expect((await view(owner)).state).toBe('succeeded')
+	expect((await view(other)).state).toBe('ready')
+	expect(post).not.toHaveBeenCalled()
+	expect(workNext()).toBe('idle')
 })
 
 test('an unexpected version keeps the receipt for review without fetching its output', async () => {

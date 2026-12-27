@@ -75,10 +75,14 @@ pending forecast across all local accounts. It prints `idle` if none remain.
 
 To lose the reply on purpose, start the app with
 `RESTOCK_LOSE_REPLY=true npm run dev` in a POSIX shell. Sign up as a different
-local user and start a report. When the app says the request may have arrived,
-select **Retry the same request** within one hour. This mock saved the first
-request, so the retry returns its ID. Once you see **Request saved**, copy the
-command and finish steps 2–4.
+local user and start a report. If the reply goes missing,
+select **Check local receipt**. This reads the original mock queue and saves
+the matching run ID in the app, even after the one-hour retry window closes.
+Once you see **Request saved**, copy the command and finish steps 2–4.
+
+If no match appears, verify the original checkout and both databases.
+**Retry the same request** can start work if the first request never arrived.
+The local receipt check never starts work and is unavailable in hosted mode.
 
 ## Run the forecast with a local worker
 

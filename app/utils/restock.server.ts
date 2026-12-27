@@ -71,6 +71,34 @@ export async function updateRestock(ownerId: string, form: FormData) {
 		return
 	}
 
+	if (intent === 'recover') {
+		if (
+			!target.demo ||
+			!report ||
+			report.runId ||
+			report.terminal ||
+			form.has('stock')
+		) {
+			stale()
+		}
+		// Only the local demo can inspect its own queue after a lost reply.
+		const { findAccepted } = await import('#tests/mocks/restock-worker.ts')
+		const runId = findAccepted('stock/' + report.id, report.stock)
+		if (!runId) throw new Error('Could not confirm a local receipt')
+		const update = await prisma.restockReport.updateMany({
+			where: {
+				id: report.id,
+				ownerId,
+				stock: report.stock,
+				runId: null,
+				terminal: null,
+			},
+			data: { runId },
+		})
+		if (!update.count) stale()
+		return
+	}
+
 	let saved = report
 	if (intent === 'start' && !report) {
 		const stock = form.get('stock')

@@ -6,12 +6,12 @@ import { forecast } from '../../jobs/inventory.ts'
 
 export { forecast }
 
+const queueFile = '.cache/restock.db'
 let store: DatabaseSync | undefined
 function queue() {
 	if (store) return store
 	mkdirSync('.cache', { recursive: true })
-	const path =
-		process.env.NODE_ENV === 'test' ? ':memory:' : '.cache/restock.db'
+	const path = process.env.NODE_ENV === 'test' ? ':memory:' : queueFile
 	store = new DatabaseSync(path)
 	store.exec(`CREATE TABLE IF NOT EXISTS runs (
 		id TEXT PRIMARY KEY, key TEXT UNIQUE, stock INTEGER, output TEXT,
@@ -30,6 +30,24 @@ export function accept(key: string, stock: number) {
 	const row = db.prepare('SELECT id, stock FROM runs WHERE key = ?').get(key)!
 	if (row.stock !== stock) return null
 	return { id: String(row.id), first: !!saved.changes }
+}
+
+// A lost reply can leave a local run without a receipt in the app. Never
+// create a queue here, or let a test consult the development database.
+export function findAccepted(key: string, stock: number) {
+	const db =
+		process.env.NODE_ENV === 'test'
+			? store
+			: new DatabaseSync(queueFile, { readOnly: true })
+	if (!db) return null
+	try {
+		const id = db
+			.prepare('SELECT id FROM runs WHERE key = ? AND stock = ?')
+			.get(key, stock)?.id
+		return typeof id === 'string' && /^run_[0-9a-f]{32}$/.test(id) ? id : null
+	} finally {
+		if (db !== store) db.close()
+	}
 }
 
 export function lookup(id: string, kind: 'receipt' | 'run' = 'run') {
