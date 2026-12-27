@@ -82,11 +82,16 @@ command and finish steps 2–4.
 
 ## Run the forecast with a local worker
 
-On macOS or Linux, open a separate shell with npm 11 and either Node 24.24+ on
-24.x or 26.15.1+ on 26.x. Start in the extracted `restock-worker` folder or
-the checkout root. Review [`forecast`][job] first. These commands copy it into
-a new private directory under your home folder and download the worker from
-npm. Save the printed path. You won't need an account or API key.
+On macOS or Linux, open a separate shell with Node 24.24+ on 24.x or 26.15.1+
+on 26.x. Start in the extracted `restock-worker` folder or the checkout root.
+Review [`forecast`][job] first. This copies it into a new private directory
+under your home folder. Save the printed path. You won't need an account or
+API key.
+
+The block uses npm 11 to download the worker. Already have
+[gh first-worker v1.16.0](https://github.com/primitivesystemsdev/gh-first-worker/releases/tag/v1.16.0)?
+Replace just the `npx` line with `gh first-worker init './inventory.mts#forecast' &&`
+to use the installed copy offline. Choose one setup path.
 
 ```sh
 demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&

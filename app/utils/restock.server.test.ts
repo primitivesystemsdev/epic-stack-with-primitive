@@ -93,6 +93,27 @@ test('a lost reply can be recovered after the worker finishes', async () => {
 	expect(workNext()).toBe('idle')
 })
 
+test('a whole stock count from a spreadsheet survives a reload', async () => {
+	const owner = await signIn()
+	const { revision } = await view(owner)
+	await expect(
+		send(owner, revision, 'start', '354.00000000000001'),
+	).rejects.toMatchObject({ status: 400 })
+	expect(await prisma.restockReport.count()).toBe(0)
+	await send(owner, revision, 'start', '0354.00')
+	const saved = await view(owner)
+	expect(saved).toMatchObject({ state: 'pending', stock: 354 })
+	const { runId } = await prisma.restockReport.findFirstOrThrow()
+	if (!runId) throw new Error('Missing forecast receipt')
+	workNext(runId)
+	await send(owner, saved.revision, 'check')
+	expect(await view(owner)).toMatchObject({
+		state: 'succeeded',
+		stock: 354,
+		stockouts: 4965,
+	})
+})
+
 test('a pending request stays pending until the worker runs', async () => {
 	const owner = await signIn()
 	const { revision } = await view(owner)
