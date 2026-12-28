@@ -1,6 +1,6 @@
 // A separate, local stand-in for the service. No access to the app database.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { forecast } from '../../jobs/inventory.ts'
 
@@ -8,11 +8,29 @@ export { forecast }
 
 const queueFile = '.cache/restock.db'
 let store: DatabaseSync | undefined
+let opened: { dev: bigint; ino: bigint } | undefined
+let detached = false
+
+// A renamed database can still serve reads through its old SQLite handle.
+// Stop using this process if another file takes its place, even temporarily.
+function originalFilePresent() {
+	if (!detached) {
+		const file = statSync(queueFile, { bigint: true, throwIfNoEntry: false })
+		if (!file) return false
+		if (!opened || (opened.dev === file.dev && opened.ino === file.ino)) {
+			return true
+		}
+		detached = true
+	}
+	throw new Error(
+		'Local queue changed. Restore the original file. Restart the app and worker.',
+	)
+}
 
 // Only a submission can create the queue. Check the file even with an open handle.
 function queue({ create = false } = {}) {
 	const inMemory = process.env.NODE_ENV === 'test'
-	if (!inMemory && !existsSync(queueFile)) {
+	if (!inMemory && !originalFilePresent()) {
 		if (!create || store) return null
 		// Opening a new database here can discard a journal from a partial restore.
 		for (const suffix of ['-journal', '-wal', '-shm']) {
@@ -28,6 +46,7 @@ function queue({ create = false } = {}) {
 			createdAt TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), finishedAt TEXT
 		)`)
 	}
+	if (!inMemory) opened = statSync(queueFile, { bigint: true })
 	store = db
 	return db
 }
@@ -38,9 +57,29 @@ function missingQueue() {
 	)
 }
 
-export function accept(key: string, stock: number) {
+// Bind new local requests to the queue before the app saves them. Another
+// shop can initialize a different database at the same path after a restore.
+export function newLocalRequestId() {
 	const db = queue({ create: true })
 	if (!db) throw missingQueue()
+	db.exec(`CREATE TABLE IF NOT EXISTS queue_identity (
+		slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL
+	);
+	INSERT OR IGNORE INTO queue_identity VALUES (1, lower(hex(randomblob(16))))`)
+	return queuePrefix(db) + randomUUID()
+}
+
+function queuePrefix(db: DatabaseSync) {
+	const id = db.prepare('SELECT id FROM queue_identity WHERE slot = 1').get()?.id
+	if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) throw missingQueue()
+	return 'local_' + id + '_'
+}
+
+export function accept(key: string, stock: number) {
+	const bound = key.startsWith('stock/local_')
+	const db = queue({ create: !bound })
+	if (!db) throw missingQueue()
+	if (bound && !key.startsWith('stock/' + queuePrefix(db))) return null
 	const saved = db
 		.prepare(
 			'INSERT INTO runs (id, key, stock) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING',
@@ -53,17 +92,35 @@ export function accept(key: string, stock: number) {
 
 // A lost reply can leave a local run without a receipt in the app. Never
 // create a queue here, or let a test consult the development database.
-export function findAccepted(key: string, stock: number) {
-	const db =
-		process.env.NODE_ENV === 'test'
-			? store
-			: new DatabaseSync(queueFile, { readOnly: true })
-	if (!db) return null
+export function findAccepted(
+	key: string,
+	stock: number,
+	mode: 'recover' | 'retry' = 'recover',
+) {
+	const inMemory = process.env.NODE_ENV === 'test'
+	if (!inMemory && !originalFilePresent()) throw missingQueue()
+	const db = inMemory ? store : new DatabaseSync(queueFile, { readOnly: true })
+	if (!db) {
+		if (mode === 'retry') throw missingQueue()
+		return null
+	}
 	try {
-		const id = db
-			.prepare('SELECT id FROM runs WHERE key = ? AND stock = ?')
-			.get(key, stock)?.id
-		return typeof id === 'string' && /^run_[0-9a-f]{32}$/.test(id) ? id : null
+		const bound = key.startsWith('stock/local_')
+		if (bound && !key.startsWith('stock/' + queuePrefix(db))) {
+			throw missingQueue()
+		}
+		const row = db.prepare('SELECT id, stock FROM runs WHERE key = ?').get(key)
+		if (
+			row?.stock === stock &&
+			typeof row.id === 'string' &&
+			/^run_[0-9a-f]{32}$/.test(row.id)
+		) {
+			return row.id
+		}
+		// Only a proven original queue can take a previously undelivered
+		// request. Older requests can still recover a matching run above.
+		if (mode === 'retry' && (row || !bound)) throw missingQueue()
+		return null
 	} finally {
 		if (db !== store) db.close()
 	}

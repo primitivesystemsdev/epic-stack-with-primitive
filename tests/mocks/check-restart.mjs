@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs'
@@ -40,28 +41,24 @@ const child = `
 `
 
 function run(name, args = [], lose = false) {
+	return runChild(child, name, JSON.stringify(args), lose ? 'lose' : '')
+}
+
+function runChild(input, ...args) {
 	const result = spawnSync(
 		process.execPath,
-		[
-			'--experimental-strip-types',
-			'--input-type=module',
-			'-',
-			worker,
-			name,
-			JSON.stringify(args),
-			lose ? 'lose' : '',
-		],
+		['--experimental-strip-types', '--input-type=module', '-', worker, ...args],
 		{
 			cwd: scratch,
 			// The test environment would put each process in its own in-memory database.
 			env: { NODE_ENV: 'development', NODE_NO_WARNINGS: '1' },
 			encoding: 'utf8',
-			input: child,
+			input,
 			timeout: 30_000,
 		},
 	)
 	assert.ifError(result.error)
-	assert.equal(result.status, 0, result.stderr || `${name} did not exit cleanly`)
+	assert.equal(result.status, 0, result.stderr || 'Child did not exit cleanly')
 	assert.equal(result.stderr, '')
 	const reply = result.stdout ? JSON.parse(result.stdout) : undefined
 	return { reply, log: (text) => console.log(`[pid ${result.pid}] ${text}`) }
@@ -131,6 +128,48 @@ function checkRestart() {
 		rmSync(file + suffix)
 	}
 
+	// The app saves this ID before the first POST. A retry may deliver it
+	// only to the original queue, even if another shop has since started.
+	const local = 'stock/' + run('newLocalRequestId').reply
+	assert.equal(run('findAccepted', [local, 300, 'retry']).reply, null)
+	const accepted = run('accept', [local, 300]).reply
+	renameSync(file, file + '.original')
+	assert.throws(() => run('findAccepted', [local, 300, 'retry']))
+	assert.throws(() => run('accept', [local, 300]), /Missing \.cache/)
+	assert.equal(existsSync(file), false)
+	run('newLocalRequestId')
+	assert.throws(() => run('findAccepted', [local, 300, 'retry']), /Missing/)
+	assert.equal(run('accept', [local, 300]).reply, null)
+	assert.equal(run('workNext').reply, 'idle')
+	renameSync(file, file + '.other')
+	renameSync(file + '.original', file)
+
+	// Keep the original handle open during a replacement and restore.
+	runChild(
+		`
+		import assert from 'node:assert/strict'
+		import { renameSync } from 'node:fs'
+		const [url, file, id, key] = process.argv.slice(2)
+		const db = await import(url)
+		assert.equal(db.lookup(id).status, 'queued')
+		renameSync(file, file + '.original')
+		renameSync(file + '.other', file)
+		assert.throws(() => db.lookup(id), /Restart/)
+		assert.throws(() => db.findAccepted(key, 300), /Restart/)
+		assert.throws(() => db.workNext(id), /Restart/)
+		assert.throws(() => db.accept(key, 300), /Restart/)
+		renameSync(file, file + '.other')
+		renameSync(file + '.original', file)
+		assert.throws(() => db.lookup(id), /Restart/)
+	`,
+		file,
+		accepted.id,
+		local,
+	)
+	assert.equal(run('findAccepted', [local, 300, 'retry']).reply, accepted.id)
+	assert.throws(() => run('findAccepted', [local, 301, 'retry']), /Missing/)
+	run('workNext', [accepted.id])
+
 	const first = run('accept', [key, 300], true)
 	assert.equal(first.reply, undefined)
 	first.log('accepted 300 units and exited before returning a receipt')
@@ -139,7 +178,10 @@ function checkRestart() {
 	assert.deepEqual(work.reply, output)
 	work.log('found a shortfall in 49,415 of 100,000 simulated months')
 
+	// Older app keys are safe to recover, but not to submit to a new queue.
+	assert.throws(() => run('findAccepted', ['stock/absent', 300, 'retry']))
 	const replay = run('accept', [key, 300])
+	assert.equal(run('findAccepted', [key, 300, 'retry']).reply, replay.reply.id)
 	const lost = JSON.parse(readFileSync(join(scratch, 'lost.json'), 'utf8'))
 	assert.equal(lost.first, true)
 	assert.match(lost.id, /^run_[0-9a-f]{32}$/)

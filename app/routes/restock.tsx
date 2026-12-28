@@ -108,6 +108,9 @@ export default function Restock({ loaderData }: Route.ComponentProps) {
 						<p>
 							Check whether the local queue already accepted this request.
 							This can restore a receipt without starting a forecast.
+							{warning
+								? ' If the queue changed, stop the app and worker, restore the original .cache/restock.db and restart the app.'
+								: null}
 						</p>
 						<Button type="submit" disabled={busy} name="intent" value="recover">
 							{intent === 'recover' ? 'Checking…' : 'Check local receipt'}

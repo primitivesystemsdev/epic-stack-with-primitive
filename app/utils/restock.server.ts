@@ -110,9 +110,13 @@ export async function updateRestock(ownerId: string, form: FormData) {
 		) {
 			throw new Response('Enter a whole number from 0 to 600.', { status: 400 })
 		}
+		const local = target.demo
+			? await import('#tests/mocks/restock-worker.ts')
+			: null
 		// The unique owner + mode constraint lets only one first click reach submit.
 		saved = await prisma.restockReport.create({
 			data: {
+				...(local ? { id: local.newLocalRequestId() } : {}),
 				ownerId,
 				demo: target.demo,
 				target: binding,
@@ -123,7 +127,14 @@ export async function updateRestock(ownerId: string, form: FormData) {
 	if (!saved || saved.runId || !canRetry(saved.createdAt)) stale()
 
 	// A missing reply leaves the original row and request key available for recovery.
-	const receipt = await submit(target, saved)
+	let accepted: string | null = null
+	if (target.demo && intent === 'retry') {
+		const { findAccepted } = await import('#tests/mocks/restock-worker.ts')
+		accepted = findAccepted('stock/' + saved.id, saved.stock, 'retry')
+	}
+	const receipt = accepted
+		? { runId: accepted, terminal: null }
+		: await submit(target, saved)
 	const update = await prisma.restockReport.updateMany({
 		where: { id: saved.id, ownerId, runId: null },
 		data: receipt,
