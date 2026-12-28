@@ -7,6 +7,7 @@ import {
 	existsSync,
 	fstatSync,
 	linkSync,
+	lstatSync,
 	mkdtempSync,
 	openSync,
 	readSync,
@@ -16,8 +17,19 @@ import {
 import { join } from 'node:path'
 
 const [command, ...extra] = process.argv.slice(2)
-if (!['save', 'read', 'export', 'verify'].includes(command) || extra.length) {
-	console.error('Usage: node check-report.mjs save|read|export|verify')
+if (
+	!['save', 'read', 'export', 'verify'].includes(command) ||
+	extra.length > (command === 'verify' ? 1 : 0)
+) {
+	console.error('Usage: node check-report.mjs save|read|export|verify [FILE]')
+	process.exit(2)
+}
+if (
+	command === 'verify' &&
+	!extra.length &&
+	process.cwd() !== import.meta.dirname
+) {
+	console.error('From another folder, pass the file to check after verify.')
 	process.exit(2)
 }
 
@@ -45,12 +57,19 @@ if (save && existsSync(here('first-job/requests.sqlite'))) {
 	process.exit(1)
 }
 
+if (save && lstatSync(here('report-1.json'), { throwIfNoEntry: false })) {
+	console.error(
+		'Found report-1.json without its queue. Restore the original folder before reading.',
+	)
+	process.exit(1)
+}
+
 // The worker refuses linked --input-file paths. Keep GET available for
 // requests saved with older copies of this script.
-function readRegular(name, noFollow) {
+function readRegular(path, noFollow) {
 	const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
 	const flags = O_RDONLY | O_NONBLOCK | (noFollow ? O_NOFOLLOW : 0)
-	const fd = openSync(here(name), flags)
+	const fd = openSync(path, flags)
 	try {
 		if (!fstatSync(fd).isFile()) throw new Error('Expected a regular file')
 		const bytes = Buffer.alloc(256 * 1024 + 1)
@@ -66,19 +85,20 @@ function readRegular(name, noFollow) {
 	}
 }
 
-function verify(expected) {
+function verify(expected, file) {
+	const label = file === undefined ? 'report-1.json' : 'The selected file'
 	let bytes
 	try {
-		bytes = readRegular('report-1.json', true)
+		bytes = readRegular(file ?? here('report-1.json'), true)
 	} catch {
-		console.error('Expected a readable, regular report-1.json without symbolic links.')
+		console.error('Use a readable, regular file. Symlinks are unsupported.')
 		process.exit(1)
 	}
 	if (!bytes.equals(expected)) {
-		console.error('report-1.json differs from the saved result.')
+		console.error(`${label} differs from the saved result.`)
 		process.exit(1)
 	}
-	console.log('report-1.json matches the saved result.')
+	console.log(`${label} matches the saved result.`)
 }
 
 function stop(message) {
@@ -93,7 +113,7 @@ function stop(message) {
 
 let input
 try {
-	input = readRegular('sample.json', save)
+	input = readRegular(here('sample.json'), save)
 } catch {
 	stop('Use a readable, regular sample.json file without symbolic links.')
 }
@@ -126,7 +146,7 @@ if (command === 'export' || command === 'verify') {
 	}
 	const expected = Buffer.from(JSON.stringify(body.result))
 	if (command === 'verify') {
-		verify(expected)
+		verify(expected, extra[0])
 	} else {
 		try {
 			publish(expected)
