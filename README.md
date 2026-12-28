@@ -231,6 +231,9 @@ The POST saves `report-1`. After `202`, close the terminal. Even if you missed
 the reply, reopen the same folder with the same files and run
 `node check-report.mjs read`. This GET never submits a job.
 
+If `report-1.json` remains but its queue is missing, `save` stops. Keep the
+file and recover the original queue. A new request can't verify an old file.
+
 **Stopped before POST** means this attempt sent nothing. For a new job,
 fix the sample first. If you tried saving earlier, including with a linked
 file, restore the exact original bytes in a regular `sample.json` and run
@@ -264,7 +267,12 @@ the file byte for byte with the saved answer. It exits with an error on any
 difference, including added whitespace. On a mismatch, keep the file
 and queue intact and check that you reopened the right folder.
 
-If your copy lacks `export` or `verify`, update just
+Checking a copy before another script uses it? From the original folder,
+run `node check-report.mjs verify "../reports/weekly hours.json"` with the
+path to that copy. Relative paths start in your current directory. Without
+a path, run `verify` in the original folder to check its `report-1.json`.
+
+If your copy lacks `export`, `verify` or the optional file argument, update just
 [`check-report.mjs`](tests/mocks/check-report.mjs) and keep the original queue.
 
 For an app on a supported Node version, see **Let a web request start work**
