@@ -16,18 +16,18 @@ import {
 import { join } from 'node:path'
 
 const [command, ...extra] = process.argv.slice(2)
-if (!['save', 'read', 'export'].includes(command) || extra.length) {
-	console.error('Usage: node check-report.mjs save|read|export')
+if (!['save', 'read', 'export', 'verify'].includes(command) || extra.length) {
+	console.error('Usage: node check-report.mjs save|read|export|verify')
 	process.exit(2)
 }
 
 const here = (path) => new URL(path, import.meta.url)
-function publish(result) {
+function publish(bytes) {
 	// Stage beside the destination so the hard link stays on one filesystem.
 	const scratch = mkdtempSync(here('.report-1-'))
 	try {
 		const staged = join(scratch, 'report-1.json')
-		writeFileSync(staged, JSON.stringify(result), {
+		writeFileSync(staged, bytes, {
 			flag: 'wx',
 			mode: 0o600,
 			flush: true,
@@ -47,10 +47,10 @@ if (save && existsSync(here('first-job/requests.sqlite'))) {
 
 // The worker refuses linked --input-file paths. Keep GET available for
 // requests saved with older copies of this script.
-function readSample() {
+function readRegular(name, noFollow) {
 	const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
-	const flags = O_RDONLY | O_NONBLOCK | (save ? O_NOFOLLOW : 0)
-	const fd = openSync(here('sample.json'), flags)
+	const flags = O_RDONLY | O_NONBLOCK | (noFollow ? O_NOFOLLOW : 0)
+	const fd = openSync(here(name), flags)
 	try {
 		if (!fstatSync(fd).isFile()) throw new Error('Expected a regular file')
 		const bytes = Buffer.alloc(256 * 1024 + 1)
@@ -66,6 +66,21 @@ function readSample() {
 	}
 }
 
+function verify(expected) {
+	let bytes
+	try {
+		bytes = readRegular('report-1.json', true)
+	} catch {
+		console.error('Expected a readable, regular report-1.json without symbolic links.')
+		process.exit(1)
+	}
+	if (!bytes.equals(expected)) {
+		console.error('report-1.json differs from the saved result.')
+		process.exit(1)
+	}
+	console.log('report-1.json matches the saved result.')
+}
+
 function stop(message) {
 	console.error(message)
 	console.error(
@@ -78,7 +93,7 @@ function stop(message) {
 
 let input
 try {
-	input = readSample()
+	input = readRegular('sample.json', save)
 } catch {
 	stop('Use a readable, regular sample.json file without symbolic links.')
 }
@@ -96,8 +111,8 @@ const request = new Request('https://report.invalid/', {
 	method: save ? 'POST' : 'GET',
 })
 const response = await handle(request)
-if (command === 'export') {
-	// A pending GET is also response.ok. Only publish a confirmed answer.
+if (command === 'export' || command === 'verify') {
+	// A pending GET is also response.ok. Require a confirmed answer.
 	const body = await response.json()
 	if (
 		response.status !== 200 ||
@@ -109,14 +124,21 @@ if (command === 'export') {
 		)
 		process.exit(1)
 	}
-	try {
-		publish(body.result)
-	} catch (error) {
-		if (error.code !== 'EEXIST') throw error
-		console.error('report-1.json already exists. Nothing was replaced.')
-		process.exit(1)
+	const expected = Buffer.from(JSON.stringify(body.result))
+	if (command === 'verify') {
+		verify(expected)
+	} else {
+		try {
+			publish(expected)
+		} catch (error) {
+			if (error.code !== 'EEXIST') throw error
+			console.error(
+				'report-1.json already exists. Nothing was replaced. Run node check-report.mjs verify.',
+			)
+			process.exit(1)
+		}
+		console.log('Saved report-1.json')
 	}
-	console.log('Saved report-1.json')
 } else {
 	console.log(response.status, await response.text())
 	if (!response.ok) process.exitCode = 1

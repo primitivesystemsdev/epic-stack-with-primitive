@@ -258,9 +258,13 @@ with an error.
 The export needs a filesystem that supports hard links. It finishes writing
 before publishing the file and never replaces an existing name. If interrupted,
 check `report-1.json` first. Ignore any leftover `.report-1-*` staging folder.
-If the file is missing, rerun only `export`.
+If the file is missing, rerun only `export`. If it exists, run
+`node check-report.mjs verify` before using it. This read-only check compares
+the file byte for byte with the saved answer. It exits with an error on any
+difference, including added whitespace. On a mismatch, keep the file
+and queue intact and check that you reopened the right folder.
 
-If your copy only knows `save` and `read`, update just
+If your copy lacks `export` or `verify`, update just
 [`check-report.mjs`](tests/mocks/check-report.mjs) and keep the original queue.
 
 For an app on a supported Node version, see **Let a web request start work**
