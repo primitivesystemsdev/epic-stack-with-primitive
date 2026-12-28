@@ -80,7 +80,10 @@ test('a lost reply can be recovered after the worker finishes', async () => {
 		stockouts: 49415,
 		totalShortfall: 1319085,
 	})
+	const post = vi.fn(() => HttpResponse.error())
+	server.use(http.post('https://inventory.invalid/v1/jobs/inventory/runs', post))
 	expect(await send(owner, lost.revision, 'retry')).toHaveRedirect('/restock')
+	expect(post).not.toHaveBeenCalled()
 	const saved = await view(owner)
 	expect(saved.state).toBe('pending')
 	expect(await send(owner, saved.revision, 'check')).toHaveRedirect('/restock')

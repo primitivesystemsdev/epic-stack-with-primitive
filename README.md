@@ -107,7 +107,11 @@ Once you see **Request saved**, copy the command and finish steps 2–4.
 
 If no match appears, verify the original checkout and both databases.
 **Retry the same request** can start work if the first request never arrived.
-The local receipt check never starts work and is unavailable in hosted mode.
+In the local app it checks for an existing receipt first. If the queue went
+missing or was replaced, stop the app and worker, restore the original
+`.cache/restock.db` and restart the app. Older requests without a queue ID
+can only recover an existing match. **Check local receipt** never starts work
+and is unavailable in hosted mode.
 
 ## Run the forecast with a local worker
 
