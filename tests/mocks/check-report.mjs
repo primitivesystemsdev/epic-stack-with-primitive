@@ -2,10 +2,14 @@
 // one approved sample. This calls the handler directly and opens no port.
 // Never mount these callbacks in an app. They have no access checks.
 import {
+	closeSync,
+	constants,
 	existsSync,
+	fstatSync,
 	linkSync,
 	mkdtempSync,
-	readFileSync,
+	openSync,
+	readSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs'
@@ -41,8 +45,49 @@ if (save && existsSync(here('first-job/requests.sqlite'))) {
 	process.exit(1)
 }
 
+// The worker refuses linked --input-file paths. Keep GET available for
+// requests saved with older copies of this script.
+function readSample() {
+	const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
+	const flags = O_RDONLY | O_NONBLOCK | (save ? O_NOFOLLOW : 0)
+	const fd = openSync(here('sample.json'), flags)
+	try {
+		if (!fstatSync(fd).isFile()) throw new Error('Expected a regular file')
+		const bytes = Buffer.alloc(256 * 1024 + 1)
+		let size = 0
+		while (size < bytes.length) {
+			const count = readSync(fd, bytes, size, bytes.length - size, null)
+			if (!count) break
+			size += count
+		}
+		return bytes.subarray(0, size)
+	} finally {
+		closeSync(fd)
+	}
+}
+
+function stop(message) {
+	console.error(message)
+	console.error(
+		save
+			? 'Stopped before POST. Saved earlier? Run node check-report.mjs read.'
+			: 'Restore the original sample.json bytes before reading.',
+	)
+	process.exit(1)
+}
+
+let input
+try {
+	input = readSample()
+} catch {
+	stop('Use a readable, regular sample.json file without symbolic links.')
+}
+
+const { checkJobInput } = await import('./first-job/check-job-input.mjs')
+const checked = checkJobInput(input)
+if (!checked.ok) stop(checked.error.message)
+
 const { createJobHandler } = await import(here('first-job/route.mjs').href)
-const input = readFileSync(here('sample.json'))
 const handle = createJobHandler({
 	lookup: () => ({ key: 'report-1', input }),
 	selectResult: (value) => value,

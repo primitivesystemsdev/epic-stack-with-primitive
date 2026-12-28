@@ -203,8 +203,9 @@ put these three files in an empty folder.
   `buildReport` below with its named export. Review the whole file first.
   The module check runs top-level code with your permissions. Use a pure
   calculation because interrupted work can repeat.
-- `sample.json`, one synthetic input with a known answer. Keep input and
-  result under 256 KiB each, both plain JSON.
+- `sample.json`, one synthetic input with a known answer. Use a regular
+  file. The worker won't follow a symbolic link. Keep input and result
+  under 256 KiB each, both plain JSON.
 - [`check-report.mjs`](tests/mocks/check-report.mjs) from this checkout.
   It assumes one trusted user. Keep it offline and the results private.
 
@@ -229,6 +230,11 @@ After `{"status":"loaded"}`, run `node check-report.mjs save` once.
 The POST saves `report-1`. After `202`, close the terminal. Even if you missed
 the reply, reopen the same folder with the same files and run
 `node check-report.mjs read`. This GET never submits a job.
+
+**Stopped before POST** means this attempt sent nothing. For a new job,
+fix the sample first. If you tried saving earlier, including with a linked
+file, restore the exact original bytes in a regular `sample.json` and run
+`node check-report.mjs read`.
 
 - **202 pending** can also mean a worker is busy. If you're unsure, wait
   and read again. Once you know no worker is active, run the command
