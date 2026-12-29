@@ -22,7 +22,8 @@ extracting the zip. The older `restock-worker-df96ec3b.zip` ignores
 
 Open the extracted `restock-worker` folder or use the current checkout.
 With Node 22.24.0 or 24.24.0, try any whole number from 0 to 600.
-No npm install, account or network access is needed.
+No npm install, account or network access is needed for this check.
+Want to keep your input and answer? [Run the check and save both](#keep-a-forecast-after-the-terminal-closes).
 
 ```sh
 node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
@@ -32,8 +33,6 @@ The same lookup as **Check local receipt** in the app finds the queued ID
 without another submission. A worker finishes just that ID. With 320 units,
 look for `"stock":320` and `"stockouts":26785`. That’s 22,630 fewer shortfalls
 than with 300 units in the same simulation. This deletes its temporary queue.
-To [keep a forecast](#keep-a-forecast-after-the-terminal-closes), use the
-standalone worker.
 
 ## Check recovery without installing packages
 
@@ -138,26 +137,30 @@ It doesn't read or change a saved forecast.
 
 ### Keep a forecast after the terminal closes
 
-The block below copies the calculation into a new private directory under
-your home folder. Save the printed path. No Primitive account or API key is needed.
+For a **new** forecast, use Node 24.24+ on 24.x or 26.15.1+ on 26.x.
+Using the v2 ZIP? Save [`keep-forecast.mjs`](tests/mocks/keep-forecast.mjs)
+beside `tests/mocks/check-restart.mjs`. The checkout already has both.
 
-The block uses npm 11 to download the worker. If you have the extension
-above, replace just the `npx` line with `gh first-worker init './inventory.mts#forecast' &&`
-to use the installed copy offline. Choose one setup path.
+Choose a whole number from 0 to 600. This runs the temporary restart
+check, saves its input, calculation and answer in a new private folder,
+then queues a separate job with the same input. Keep the printed path.
+If that folder already exists, stop and check it before starting new work.
+
+Use npm 11 to download the worker, or replace just the `npx` line with
+`gh first-worker init './inventory.mts#forecast' &&` to use the installed
+extension offline. No Primitive account or API key is needed.
 
 ```sh
-demo=$(mktemp -d "$HOME/epic-forecast.XXXXXXXX") &&
-  cp jobs/inventory.ts "$demo/inventory.mts" &&
-  cd "$demo" &&
-  pwd -P &&
+node tests/mocks/keep-forecast.mjs 320 "$HOME/epic-forecast" &&
+  cd "$HOME/epic-forecast" &&
   npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.48.0 --init --from './inventory.mts#forecast' &&
   node first-job/worker.mjs check-module &&
-  printf '%s' '{"stock":300}' > stock.json &&
   node first-job/worker.mjs request monday --input-file stock.json
 ```
 
-The module check imports the job without running the forecast. When the last
-line shows `{"id":"monday","status":"pending"}`, you can close the terminal.
+Skip the generator's separate `demo-1` commands. This request uses `monday`
+and `stock.json`. The module check imports the job without running it. When
+the last line shows `{"id":"monday","status":"pending"}`, you can close the terminal.
 Keep this directory and the exact bytes of `stock.json`. The Epic app's
 `workNext` reads a separate mock queue.
 
@@ -168,23 +171,37 @@ a journal, WAL or shared memory file without `first-job/requests.sqlite`, keep t
 together and find the original queue or a consistent backup. Stop until
 you have the original database.
 
-Don't repeat `request`,
-which can start a new forecast if the first request is missing. Run
+In the saved folder, check the forecast the way an app would. The copy of
+`keep-forecast.mjs` there calls the generated Fetch handler with a GET.
+It opens no port and never submits or runs a job.
 
 ```sh
-node first-job/worker.mjs confirm monday --input-file stock.json
+node keep-forecast.mjs --read
 ```
 
-Stop on `conflict`, even if the command exits 0, and on any error. Check the
-directory, original file and job definition before going further.
+- **202 pending** means no result is saved yet. Only if no worker is active,
+  run `node first-job/worker.mjs work-checked monday --input-file stock.json`.
+  Then repeat the read, including after a lost reply.
+- **200 succeeded** means the result matches `trial.json` byte for byte.
+  For 320 units expect 26,785 stockouts and 553,509 units short.
+- On `409 conflict` or any error, stop and check the original folder, files
+  and job definition. Don't repeat `request` to recover a reply.
 
-If the status is `pending` and no worker process is active, run
-`node first-job/worker.mjs work-checked monday --input-file stock.json`
-and confirm again. Once the status is `succeeded`, run
+This local check trusts one operator. For an existing app, see **Let a web
+request start work** in `first-job/README.md`. Replace the fixed lookup with
+an ownership check against the session and the exact input your app saved.
+Never accept the queue key or approved input from the caller.
+
+**Older folder without the helper?** Run
+`node first-job/worker.mjs confirm monday --input-file stock.json`.
+Stop on `conflict` even if it exits 0. For `pending` follow the worker step
+above. After `succeeded`, run
 `node first-job/worker.mjs result-checked monday --input-file stock.json`.
-Expect `{"trials":100000,"stockouts":49415,"totalShortfall":1319085}`.
 
-Use a new ID and file for a different quantity from 0 to 600.
+Keep the original input and queue. Older examples used 300 units. Expect
+49,415 stockouts and 1,319,085 units short for that input.
+To keep another quantity, use a fresh directory. The helper only reads
+`monday` in its own folder.
 
 Already using 0.8.1 or 0.12.0? Keep that queue and follow its
 [original recovery guide][recovery].
