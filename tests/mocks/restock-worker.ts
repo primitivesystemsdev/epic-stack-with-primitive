@@ -171,18 +171,43 @@ export function workNext(id?: string) {
 	return output
 }
 
+// A copied worker command can lose its reply while the app is stopped.
+function checkForecast(id: string, stock: number) {
+	if (process.env.NODE_ENV === 'test' || !originalFilePresent()) {
+		throw missingQueue()
+	}
+	const db = new DatabaseSync(queueFile, { readOnly: true })
+	try {
+		const row = db
+			.prepare('SELECT output FROM runs WHERE id = ? AND stock = ?')
+			.get(id, stock)
+		if (!row) {
+			throw new Error('Check the original app directory, run ID and stock.')
+		}
+		return row.output ? 'succeeded' : 'queued'
+	} finally {
+		db.close()
+	}
+}
+
 if (import.meta.main) {
 	const [flag, id, ...extra] = process.argv.slice(2)
+	const validId = id && /^run_[0-9a-f]{32}$/.test(id)
 	if (flag === undefined) {
 		console.log(workNext())
-	} else if (
-		flag === '--run' &&
-		id &&
-		/^run_[0-9a-f]{32}$/.test(id) &&
-		extra.length === 0
-	) {
+	} else if (flag === '--run' && validId && extra.length === 0) {
 		console.log(workNext(id))
+	} else if (
+		flag === '--check' &&
+		validId &&
+		extra.length === 1 &&
+		/^\d+(?:\.0+)?$/.test(extra[0] ?? '') &&
+		Number(extra[0]) <= 600
+	) {
+		console.log(checkForecast(id, Number(extra[0])))
 	} else {
-		throw new Error('Usage: node tests/mocks/restock-worker.ts [--run ID]')
+		throw new Error(
+			'Usage: node tests/mocks/restock-worker.ts [--run ID | --check ID STOCK]',
+		)
 	}
 }
