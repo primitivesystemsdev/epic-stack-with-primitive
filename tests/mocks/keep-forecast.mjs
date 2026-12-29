@@ -6,9 +6,17 @@ import { fileURLToPath } from 'node:url'
 
 const [units, destination, ...extra] = process.argv.slice(2)
 const here = (path) => new URL(path, import.meta.url)
-if (units === '--read' && !destination && !extra.length) {
+const validStock = (text) => /^\d+(?:\.0+)?$/.test(text ?? '') && Number(text) <= 600
+if (units === '--read') {
+	if (
+		destination !== undefined &&
+		(destination !== '--stock' || extra.length !== 1 || !validStock(extra[0]))
+	) {
+		console.error('Usage: keep-forecast.mjs --read [--stock 0..600]')
+		process.exit(1)
+	}
 	try {
-		await readForecast()
+		await readForecast(extra[0])
 	} catch {
 		console.error('Cannot confirm monday. Check the original folder and saved files.')
 		process.exitCode = 1
@@ -18,12 +26,22 @@ if (units === '--read' && !destination && !extra.length) {
 }
 
 // In the saved folder, read the same job as an app would. Never start work.
-async function readForecast() {
+async function readForecast(expected) {
+	const stockFile = here('./stock.json')
+	const input = readFileSync(stockFile)
+	if (
+		expected !== undefined &&
+		!input.equals(Buffer.from(JSON.stringify({ stock: Number(expected) })))
+	) {
+		console.error('Different stock. Check the original forecast folder and stock.json.')
+		process.exitCode = 1
+		return
+	}
 	const { createJobHandler } = await import('./first-job/route.mjs')
 	const handle = createJobHandler({
 		lookup: (_, action) =>
-			action === 'read'
-				? { key: 'monday', input: readFileSync(here('./stock.json')) }
+			action === 'read' && input.equals(readFileSync(stockFile))
+				? { key: 'monday', input }
 				: null,
 		selectResult: (value) => value,
 	})
@@ -49,12 +67,7 @@ async function readForecast() {
 }
 
 function keepForecast() {
-	if (
-		!destination ||
-		extra.length ||
-		!/^\d+(?:\.0+)?$/.test(units) ||
-		Number(units) > 600
-	) {
+	if (!destination || extra.length || !validStock(units)) {
 		console.error('Usage: keep-forecast.mjs STOCK_0_TO_600 NEW_DIRECTORY')
 		process.exit(1)
 	}
@@ -92,5 +105,5 @@ function keepForecast() {
 	writeFileSync(join(folder, 'trial.json'), JSON.stringify(answer) + '\n', create)
 	process.stdout.write(log)
 	console.log('Saved the calculation, stock.json and trial.json in', folder)
-	console.log('After requesting monday, run node keep-forecast.mjs --read there.')
+	console.log(`After requesting monday, run node keep-forecast.mjs --read --stock ${stock} there.`)
 }

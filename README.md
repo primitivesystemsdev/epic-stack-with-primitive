@@ -185,13 +185,19 @@ a journal, WAL or shared memory file without `first-job/requests.sqlite`, keep t
 together and find the original queue or a consistent backup. Stop until
 you have the original database.
 
-In the saved folder, check the forecast the way an app would. The copy of
-`keep-forecast.mjs` there calls the generated Fetch handler with a GET.
-It opens no port and never submits or runs a job.
+Each folder calls its forecast `monday`. In the saved folder, replace 320
+with the quantity you asked for. The helper checks that quantity against
+`stock.json` before calling the generated Fetch handler with a GET. It opens
+no port and never submits or runs a job.
 
 ```sh
-node keep-forecast.mjs --read
+node keep-forecast.mjs --read --stock 320
 ```
+
+On `Different stock`, stop before picking up work. Find the original folder.
+Two folders with the same quantity still need the path you saved. If an older
+helper rejects `--stock`, check the folder and `stock.json` yourself before
+using `node keep-forecast.mjs --read`.
 
 - **202 pending** means no result is saved yet. Only if no worker is active,
   run `node first-job/worker.mjs work-checked monday --input-file stock.json`.
