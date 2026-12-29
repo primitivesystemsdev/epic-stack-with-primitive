@@ -323,6 +323,59 @@ For an app on a supported Node version, see **Let a web request start work**
 in the generated `first-job/README.md`. Supply your own session, ownership,
 approval and CSRF checks, and select only the result fields the owner can see.
 
+### Can my report finish with my laptop closed?
+
+Keep the hours calculation inline if it finishes during the request. If a
+self-contained report needs to outlive your machine, try its saved sample
+as a standalone job. The inventory instructions below run a different job.
+
+Already tried a hosted submission, even without a reply? [Read the original
+records][report-records]. Don't submit again. If an upload reply went missing,
+check the active version in your project first.
+
+After exporting with `--expect`, stay in the original report folder. Use
+Bash or Zsh, the same extension and [synthetic data that fits the trial][report-limits].
+Stop on any error. This offline step reads `report-1` and prepares a new
+private folder under your home directory. Your local timeout doesn't carry over.
+
+```sh
+umask 077
+node check-report.mjs verify --expect expected.json &&
+  scratch=$(mktemp -d "$HOME/epic-report.XXXXXXXX") &&
+  stage="$scratch/review" &&
+  gh first-worker stage report-1 measure "$stage" --timeout-seconds 120 < sample.json &&
+  printf 'Keep this folder: %s\n' "$scratch" &&
+  cat "$stage/package.json" "$stage/comparison.json" "$stage/jobs/"*
+```
+
+Read every file before running the calculation again with your permissions.
+Verify the export name in `jobs/measure.ts`, 120 seconds and one attempt.
+Reopened the shell? Return to the report folder and set `scratch` to the
+exact path printed above. The example keeps the original list in
+`sample.json` even though the staged job wraps it in `items`. The `cmp`
+check stops here if the staged source differs from `report.mts`.
+
+```sh
+stage="${scratch:?}/review" &&
+  cmp report.mts "$stage/jobs/calculation.ts" &&
+  gh first-worker compare "$stage" --timeout-seconds 120 < sample.json
+```
+
+Look for `{"mode":"local","matchesSavedResult":true,"job":"measure"}`.
+Stop on any difference or `hostedTrialIssue`. To preview the cost, keep
+`scratch` and `stage` and use **only the build block** in the
+[120-second example][report-build] with Node 24.24+ on 24.x. Expect
+180 reserved seconds. The estimate doesn't cap spending.
+
+For [one development run][report-trial], keep `local_id=report-1` and the
+same input. Uploading code and spending workspace credit each need separate
+approval.
+
+[report-limits]: https://github.com/primitivesystemsdev/examples/blob/72c59e320719ce063c047ab6add305fd5f3c4b35/examples/bring-a-job/README.md#input-and-result-limits
+[report-build]: https://github.com/primitivesystemsdev/examples/blob/72c59e320719ce063c047ab6add305fd5f3c4b35/examples/first-worker-package/README.md#stage-a-job-that-takes-over-30-seconds
+[report-trial]: https://github.com/primitivesystemsdev/examples/blob/72c59e320719ce063c047ab6add305fd5f3c4b35/examples/bring-a-job/TERMINAL.md#start-with-the-local-match
+[report-records]: https://github.com/primitivesystemsdev/examples/blob/72c59e320719ce063c047ab6add305fd5f3c4b35/examples/bring-a-job/TERMINAL.md#read-the-original-records
+
 ## Where the state lives
 
 - [The route](app/routes/restock.tsx) uses the signed-in user. Each user gets
