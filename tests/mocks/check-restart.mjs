@@ -114,6 +114,7 @@ function checkRestart() {
 	assert.match(missing.stderr, /Missing \.cache\/restock\.db/)
 	const id = 'run_' + '0'.repeat(32)
 	assert.equal(cli('--run', id).status, 1)
+	assert.equal(cli('--check', id, '300').status, 1)
 	assert.equal(run('lookup', [id]).reply, null)
 	const file = join(scratch, '.cache', 'restock.db')
 	assert.equal(existsSync(file), false)
@@ -206,8 +207,18 @@ function checkRestart() {
 	// The second shop can finish its own forecast without taking the first one.
 	const older = run('accept', ['older-shop', 0]).reply
 	const mine = run('accept', ['second-shop', 600]).reply
+	const before = readFileSync(file)
+	assert.equal(cli('--check', mine.id, '600').stdout.trim(), 'queued')
+	assert.equal(cli('--check', mine.id, '599').status, 1)
+	assert.equal(cli('--check', mine.id).status, 1)
+	assert.equal(cli('--check', id, '600').status, 1)
+	assert.deepEqual(readFileSync(file), before)
 	assert.equal(cli('--run', mine.id).status, 0)
 	assert.equal(run('lookup', [mine.id]).reply.output.stockouts, 0)
+	const finished = readFileSync(file)
+	assert.equal(cli('--check', mine.id, '600').stdout.trim(), 'succeeded')
+	assert.equal(cli('--check', mine.id, '599').status, 1)
+	assert.deepEqual(readFileSync(file), finished)
 	assert.equal(cli('--run', mine.id).stdout.trim(), 'already finished')
 	assert.equal(cli('--run').status, 1)
 	assert.equal(cli('--run', 'run_' + '0'.repeat(32)).status, 1)

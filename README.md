@@ -88,6 +88,20 @@ test ! -e .env && cp -n .env.example .env &&
    stock in **49,415 of 100,000** simulated months. Refreshing the page shows
    the saved answer. The same command now prints `already finished`.
 
+**Did the worker finish?** If the terminal closed, check while the app is
+stopped. In the copied command, change `--run` to `--check` and append the
+original stock count. For the example above, replace `RUN_ID` with the ID
+you copied.
+
+```sh
+node tests/mocks/restock-worker.ts --check RUN_ID 300
+```
+
+This only reads the local queue. If it prints `succeeded`, restart the app
+with `npm run dev` and follow step 4. If it prints `queued`, use the original
+command only if the previous worker stopped. On an error, check the original
+directory, ID and quantity first.
+
 Without an ID, `node tests/mocks/restock-worker.ts` processes the oldest
 pending forecast across all local accounts. It prints `idle` if none remain.
 If the worker reports a missing `.cache/restock.db`, stop. Run it from the
