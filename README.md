@@ -283,18 +283,31 @@ node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 --input-file
 
 Run `node check-report.mjs read` again, including after a timeout or lost reply.
 
-To use the answer in another script, run `node check-report.mjs export`.
-It makes the same read-only GET. Only a completed report can create
-`report-1.json` beside the script. It contains just the result,
-`{"hours":2.5}` for the sample. A pending or unconfirmed request exits
-with an error.
+Before another script uses the answer, compare it with a known result from
+your app for the same input. Save just that JSON value in a regular file
+called `expected.json`, up to 256 KiB. For the example, use `{"hours":2.5}`.
+
+```sh
+node check-report.mjs export --expect expected.json
+```
+
+This reads the saved job and writes `report-1.json` only on a match. Object
+key order and formatting can differ. Array order, types and values must
+match. If the check fails, keep the queue and check the sample and calculation.
+Already exported or lost the reply? Run `node check-report.mjs verify --expect expected.json`
+to check both the answer and the exact file bytes without writing anything.
+
+Without a known answer, `node check-report.mjs export` skips the comparison.
+Both forms use a read-only GET. Only a completed report can
+create `report-1.json` beside the script. It contains just the result.
+A pending or unconfirmed request exits with an error.
 
 The export needs a filesystem that supports hard links. It finishes writing
 before publishing the file and never replaces an existing name. If interrupted,
 check `report-1.json` first. Ignore any leftover `.report-1-*` staging folder.
-If the file is missing, rerun only `export`. If it exists, run
-`node check-report.mjs verify` before using it. This read-only check compares
-the file byte for byte with the saved answer. It exits with an error on any
+If the file is missing, repeat the same export command. If it exists, use
+`node check-report.mjs verify` with the same options as the export. This
+compares the file byte for byte with the saved answer. It fails on any
 difference, including added whitespace. On a mismatch, keep the file
 and queue intact and check that you reopened the right folder.
 
@@ -303,7 +316,7 @@ run `node check-report.mjs verify "../reports/weekly hours.json"` with the
 path to that copy. Relative paths start in your current directory. Without
 a path, run `verify` in the original folder to check its `report-1.json`.
 
-If your copy lacks `export`, `verify` or the optional file argument, update just
+If your copy lacks `export`, `verify` or `--expect`, update just
 [`check-report.mjs`](tests/mocks/check-report.mjs) and keep the original queue.
 
 For an app on a supported Node version, see **Let a web request start work**

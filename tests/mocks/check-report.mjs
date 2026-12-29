@@ -15,13 +15,19 @@ import {
 	writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
-const [command, ...extra] = process.argv.slice(2)
+const [command, ...args] = process.argv.slice(2)
+const compare = args[0] === '--expect'
+const extra = compare ? args.slice(2) : args
 if (
+	(compare && (!['export', 'verify'].includes(command) || !args[1])) ||
 	!['save', 'read', 'export', 'verify'].includes(command) ||
 	extra.length > (command === 'verify' ? 1 : 0)
 ) {
-	console.error('Usage: node check-report.mjs save|read|export|verify [FILE]')
+	console.error(
+		'Usage: node check-report.mjs save | read | export [--expect ANSWER] | verify [--expect ANSWER] [FILE]',
+	)
 	process.exit(2)
 }
 if (
@@ -118,7 +124,9 @@ try {
 	stop('Use a readable, regular sample.json file without symbolic links.')
 }
 
-const { checkJobInput } = await import('./first-job/check-job-input.mjs')
+const { checkJobInput, parseJobInput } = await import(
+	'./first-job/check-job-input.mjs'
+)
 const checked = checkJobInput(input)
 if (!checked.ok) stop(checked.error.message)
 
@@ -144,6 +152,19 @@ if (command === 'export' || command === 'verify') {
 		)
 		process.exit(1)
 	}
+	if (compare) {
+		let answer
+		try {
+			answer = parseJobInput(readRegular(args[1], true))
+		} catch {
+			console.error('Use a regular file with one valid JSON answer up to 256 KiB.')
+			process.exit(1)
+		}
+		if (!isDeepStrictEqual(body.result, answer)) {
+			console.error('The saved result differs from the expected answer.')
+			process.exit(1)
+		}
+	}
 	const expected = Buffer.from(JSON.stringify(body.result))
 	if (command === 'verify') {
 		verify(expected, extra[0])
@@ -153,12 +174,14 @@ if (command === 'export' || command === 'verify') {
 		} catch (error) {
 			if (error.code !== 'EEXIST') throw error
 			console.error(
-				'report-1.json already exists. Nothing was replaced. Run node check-report.mjs verify.',
+				'report-1.json already exists. Nothing was replaced. Run node check-report.mjs verify' +
+					(compare ? ' with the same --expect file.' : '.'),
 			)
 			process.exit(1)
 		}
 		console.log('Saved report-1.json')
 	}
+	if (compare) console.log('The saved result matches the expected answer.')
 } else {
 	console.log(response.status, await response.text())
 	if (!response.ok) process.exitCode = 1
