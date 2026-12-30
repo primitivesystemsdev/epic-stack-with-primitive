@@ -60,6 +60,15 @@ function findRecord(items: unknown, field: 'id' | 'name', expected: string) {
 	return match
 }
 
+// Only a conflict on the keyed run POST should block a future submission.
+export class RunConflict extends Response {
+	constructor() {
+		super('Conflict. Reopen the report and check with the operator.', {
+			status: 409,
+		})
+	}
+}
+
 async function api(target: Target, path: string, body?: object, key?: string) {
 	const base = target.demo
 		? 'https://inventory.invalid'
@@ -76,6 +85,7 @@ async function api(target: Target, path: string, body?: object, key?: string) {
 		signal: AbortSignal.timeout(5000),
 	})
 	if (response.status === 409) {
+		if (key) throw new RunConflict()
 		throw new Response(
 			'Conflict. Ask the operator to check the original request before retrying.',
 			{ status: 409 },

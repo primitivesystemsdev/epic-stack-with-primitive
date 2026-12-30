@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { action, loader } from '#app/routes/restock.tsx'
 import { createUser } from '#tests/db-utils.ts'
 import { server } from '#tests/mocks/index.ts'
-import { lookup, workNext } from '#tests/mocks/restock-worker.ts'
+import { accept, lookup, workNext } from '#tests/mocks/restock-worker.ts'
 import { BASE_URL, getSessionCookieHeader } from '#tests/utils.ts'
 import { getSessionExpirationDate } from './auth.server.ts'
 import { prisma } from './db.server.ts'
@@ -81,7 +81,9 @@ test('a lost reply can be recovered after the worker finishes', async () => {
 		totalShortfall: 1319085,
 	})
 	const post = vi.fn(() => HttpResponse.error())
-	server.use(http.post('https://inventory.invalid/v1/jobs/inventory/runs', post))
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', post),
+	)
 	expect(await send(owner, lost.revision, 'retry')).toHaveRedirect('/restock')
 	expect(post).not.toHaveBeenCalled()
 	const saved = await view(owner)
@@ -194,8 +196,12 @@ test('a second tab cannot start another report after the retry window', async ()
 		await expect(attempt()).rejects.toMatchObject({ status: 409 })
 	}
 	const post = vi.fn(() => HttpResponse.error())
-	server.use(http.post('https://inventory.invalid/v1/jobs/inventory/runs', post))
-	expect(await send(owner, saved.revision, 'recover')).toHaveRedirect('/restock')
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', post),
+	)
+	expect(await send(owner, saved.revision, 'recover')).toHaveRedirect(
+		'/restock',
+	)
 	const restored = await view(owner)
 	expect(restored.state).toBe('pending')
 	await send(owner, restored.revision, 'check')
@@ -203,6 +209,50 @@ test('a second tab cannot start another report after the retry window', async ()
 	expect((await view(other)).state).toBe('ready')
 	expect(post).not.toHaveBeenCalled()
 	expect(workNext()).toBe('idle')
+})
+
+test('a submission conflict survives reload but a local receipt can still be read', async () => {
+	const owner = await signIn()
+	const post = vi.fn(() => new HttpResponse(null, { status: 409 }))
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', post),
+	)
+	const { revision } = await view(owner)
+	await expect(send(owner, revision, 'start', '320')).rejects.toMatchObject({
+		status: 409,
+	})
+	const saved = await view(owner)
+	expect(saved).toMatchObject({
+		state: 'conflict',
+		stock: 320,
+		canRetry: false,
+		workerCommand: null,
+	})
+	await expect(send(owner, saved.revision, 'retry')).rejects.toMatchObject({
+		status: 409,
+	})
+	expect(await send(owner, saved.revision, 'recover')).toHaveRedirect(
+		'/restock?unavailable',
+	)
+	expect((await view(owner)).state).toBe('conflict')
+
+	// Simulate restoring the original queue with its accepted request.
+	const { id } = await prisma.restockReport.findFirstOrThrow()
+	const original = accept('stock/' + id, 320)
+	if (!original) throw new Error('Missing test receipt')
+	const other = await signIn()
+	await expect(send(other, saved.revision, 'recover')).rejects.toMatchObject({
+		status: 409,
+	})
+	await send(owner, saved.revision, 'recover')
+	expect((await view(owner)).state).toBe('pending')
+	workNext(original.id)
+	await send(owner, saved.revision, 'check')
+	expect(await view(owner)).toMatchObject({
+		state: 'succeeded',
+		stockouts: 26_785,
+	})
+	expect(post).toHaveBeenCalledTimes(1)
 })
 
 test('an unexpected version keeps the receipt for review without fetching its output', async () => {
@@ -234,4 +284,50 @@ test('an unexpected version keeps the receipt for review without fetching its ou
 			status: 409,
 		})
 	}
+})
+
+test('a late conflict cannot replace a receipt recovered in a second tab', async () => {
+	const owner = await signIn()
+	const post = vi.fn(async () => {
+		const { id } = await prisma.restockReport.findFirstOrThrow()
+		const receipt = accept('stock/' + id, 320)
+		if (!receipt) throw new Error('Missing local receipt')
+		const second = await view(owner)
+		await send(owner, second.revision, 'recover')
+		return new HttpResponse(null, { status: 409 })
+	})
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', post),
+	)
+	const { revision } = await view(owner)
+	await expect(send(owner, revision, 'start', '320')).rejects.toMatchObject({
+		status: 409,
+	})
+	const saved = await view(owner)
+	expect(saved).toMatchObject({ state: 'pending', canRetry: false })
+	const request = await prisma.restockReport.findFirstOrThrow()
+	if (!request.runId) throw new Error('Missing recovered run')
+	expect(request.terminal).toBeNull()
+	workNext(request.runId)
+	await send(owner, saved.revision, 'check')
+	expect((await view(owner)).state).toBe('succeeded')
+	expect(post).toHaveBeenCalledTimes(1)
+})
+
+test('a temporary service failure leaves the original request unconfirmed', async () => {
+	const owner = await signIn()
+	const post = vi.fn(() => new HttpResponse(null, { status: 503 }))
+	server.use(
+		http.post('https://inventory.invalid/v1/jobs/inventory/runs', post),
+	)
+	const { revision } = await view(owner)
+	await expect(send(owner, revision, 'start', '320')).rejects.toMatchObject({
+		status: 503,
+	})
+	expect(await view(owner)).toMatchObject({
+		state: 'unconfirmed',
+		canRetry: true,
+		stock: 320,
+	})
+	expect(post).toHaveBeenCalledTimes(1)
 })

@@ -121,7 +121,14 @@ select **Check local receipt**. This reads the original mock queue and saves
 the matching run ID in the app, even after the one-hour retry window closes.
 Once you see **Request saved**, copy the command and finish steps 2–4.
 
-If no match appears, verify the original checkout and both databases.
+If the service reports a conflict when starting a run, reopen `/restock`
+with the same account. The app keeps the original request and stops offering
+a retry. Ask the operator to check the existing run. In the mock app,
+**Check local receipt** can still recover a matching run from the original
+queue. An empty check leaves the conflict in place.
+
+If you lost the reply and no match appears, verify the original checkout and
+both databases.
 **Retry the same request** can start work if the first request never arrived.
 In the local app it checks for an existing receipt first. If the queue went
 missing or was replaced, stop the app and worker, restore the original
