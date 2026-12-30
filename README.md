@@ -1,20 +1,22 @@
 # A restock forecast that survives a closed tab
 
-Can a shop with 300 units meet next month's demand? Start a report in this
-[Epic Stack](https://github.com/epicweb-dev/epic-stack) app, stop the app, then
-have another process finish it. Sign back in and recover the answer, even if the
-first response never reached the app.
+Can a shop with 320 units meet next month's demand? [Try it offline](#try-your-own-stock-level)
+and reopen the answer in a new terminal. The shop runs short in **26,785
+of 100,000** simulated months.
 
-With 300 units, the shop runs short in **49,415 of 100,000** simulated months.
-That’s a 49.415% chance under the toy demand model. [Try your own stock
-level](#try-your-own-stock-level) or use a second local account in the app.
+In the [full app](#try-it-locally) built on [Epic Stack](https://github.com/epicweb-dev/epic-stack),
+save a request, stop the app and let a separate worker finish it. Sign back
+in and recover the answer. That example starts with 300 units.
 
 Already have a slow report? [Try your own TypeScript function](#try-your-own-typescript-function)
 and read its saved answer after the caller exits.
 
 ## Try your own stock level
 
-Download `restock-worker-v2.zip` and `SHA256SUMS` from the [restock worker
+Already tried to save `monday`? [Check the original folder](#what-if-the-terminal-closed-before-i-got-the-answer)
+before starting a new trial.
+
+Download `restock-worker-v3.zip` and `SHA256SUMS` from the [restock worker
 release][download] into an empty folder. Run `shasum -a 256 -c SHA256SUMS`
 on macOS or `sha256sum -c SHA256SUMS` on Linux. Check for `OK` before
 extracting the zip. The older `restock-worker-df96ec3b.zip` ignores
@@ -24,8 +26,7 @@ Open the extracted `restock-worker` folder or use the current checkout.
 With Node 22.24.0 or 24.24.0, try any whole number from 0 to 600.
 No npm install, account or network access is needed for this check.
 Want to keep your input and answer? [Save your chosen quantity](#keep-a-forecast-after-the-terminal-closes)
-using this page. The older setup linked inside the ZIP queues a separate
-300-unit forecast, even if you tried 320 here.
+with the included helper instead. You can read the saved files offline.
 
 ```sh
 node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
@@ -156,8 +157,12 @@ It doesn't read or change a saved forecast.
 Already tried to save `monday`? [Check the original folder](#what-if-the-terminal-closed-before-i-got-the-answer).
 For a **new** forecast, use Node 24.24+ on 24.x or 26.15.1+ on 26.x.
 
-**Only for the v2 ZIP.** The checkout already includes the helper. From
-the extracted `restock-worker` folder, download the [pinned helper](https://github.com/primitivesystemsdev/epic-stack-with-primitive/blob/2ee191a07f23b87a1f2be21bed3090a600fb5dab/tests/mocks/keep-forecast.mjs)
+The v3 ZIP and checkout already include the helper.
+
+<details>
+<summary>Still using v2 without a helper?</summary>
+
+From the extracted `restock-worker` folder, download the [pinned helper](https://github.com/primitivesystemsdev/epic-stack-with-primitive/blob/2ee191a07f23b87a1f2be21bed3090a600fb5dab/tests/mocks/keep-forecast.mjs)
 from GitHub. This checks its SHA-256 before creating the file and won't
 replace an existing copy. Stop on error. Review the file before running it.
 
@@ -176,18 +181,27 @@ writeFileSync(file, bytes, { flag: 'wx' })
 JS
 ```
 
-Choose a whole number from 0 to 600. This runs the temporary restart
-check, saves its input, calculation and answer in a new private folder,
-then queues a separate job with the same input. Keep the printed path.
-If that folder already exists, stop and check it before starting new work.
+</details>
 
-Use npm 11 to download the worker, or replace just the `npx` line with
+For a new trial, choose a whole number from 0 to 600. This runs the
+temporary restart check and saves its input, calculation and answer.
+It refuses an existing folder. Keep the printed path.
+
+```sh
+node tests/mocks/keep-forecast.mjs 320 "$HOME/epic-forecast"
+```
+
+Already saved the trial? Open `stock.json` and `trial.json` in that
+folder. The saved answer needs no further setup.
+
+**Optional separate queue.** Only for a new `monday` request, use that
+same folder and input. Use npm 11 to download the worker, or replace
+just the `npx` line with
 `gh first-worker init './inventory.mts#forecast' &&` to use the installed
 extension offline. No Primitive account or API key is needed.
 
 ```sh
-node tests/mocks/keep-forecast.mjs 320 "$HOME/epic-forecast" &&
-  cd "$HOME/epic-forecast" &&
+cd "$HOME/epic-forecast" &&
   npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.48.0 --init --from './inventory.mts#forecast' &&
   node first-job/worker.mjs check-module &&
   node first-job/worker.mjs request monday --input-file stock.json
@@ -201,10 +215,11 @@ Keep this directory and the exact bytes of `stock.json`. The Epic app's
 
 ### What if the terminal closed before I got the answer?
 
-Reopen the printed directory with the same Node version. If a backup has
-a journal, WAL or shared memory file without `first-job/requests.sqlite`, keep the files
-together and find the original queue or a consistent backup. Stop until
-you have the original database.
+If you only saved the trial, read `stock.json` and `trial.json` in the
+printed directory. If you tried to request `monday`, reopen that directory
+with the same Node version. If a backup has a journal, WAL or shared memory
+file without `first-job/requests.sqlite`, keep the files together. Stop until
+you find the original queue or a consistent backup.
 
 If you used the 300-unit setup linked from the v2 ZIP, skip to
 **Older folder without the helper?** below. Keep the original `stock.json`
@@ -567,7 +582,7 @@ The [job][job] and mock share a calculation adapted from the
 the [MIT terms](LICENSE.md).
 
 [download]:
-	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/stock-restart-v2
+	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/stock-restart-v3
 [job]: jobs/inventory.ts
 [original]:
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
