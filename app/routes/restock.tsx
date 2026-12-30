@@ -103,11 +103,17 @@ export default function Restock({ loaderData }: Route.ComponentProps) {
 						</p>
 					</>
 				) : null}
-				{state === 'unconfirmed' && demo ? (
+				{state === 'conflict' ? (
+					<p role="alert">
+						The service reported a conflict. Ask the operator to check the
+						original request before doing more work.
+					</p>
+				) : null}
+				{(state === 'unconfirmed' || state === 'conflict') && demo ? (
 					<>
 						<p>
-							Check whether the local queue already accepted this request.
-							This can restore a receipt without starting a forecast.
+							Check whether the local queue already accepted this request. This
+							can restore a receipt without starting a forecast.
 							{warning
 								? ' If the queue changed, stop the app and worker, restore the original .cache/restock.db and restart the app.'
 								: null}

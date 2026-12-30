@@ -4,6 +4,7 @@ import {
 	canRetry,
 	inventoryTarget,
 	readInventory,
+	RunConflict,
 	submit,
 } from './inventory.server.ts'
 
@@ -45,7 +46,11 @@ export async function restockView(ownerId: string) {
 		state: !report
 			? 'ready'
 			: (report.terminal ?? (report.runId ? 'pending' : 'unconfirmed')),
-		canRetry: !!report && !report.runId && canRetry(report.createdAt),
+		canRetry:
+			!!report &&
+			!report.terminal &&
+			!report.runId &&
+			canRetry(report.createdAt),
 	}
 }
 
@@ -76,7 +81,7 @@ export async function updateRestock(ownerId: string, form: FormData) {
 			!target.demo ||
 			!report ||
 			report.runId ||
-			report.terminal ||
+			(report.terminal !== null && report.terminal !== 'conflict') ||
 			form.has('stock')
 		) {
 			stale()
@@ -91,9 +96,9 @@ export async function updateRestock(ownerId: string, form: FormData) {
 				ownerId,
 				stock: report.stock,
 				runId: null,
-				terminal: null,
+				terminal: report.terminal,
 			},
-			data: { runId },
+			data: { runId, terminal: null },
 		})
 		if (!update.count) stale()
 		return
@@ -124,7 +129,9 @@ export async function updateRestock(ownerId: string, form: FormData) {
 			},
 		})
 	} else if (intent !== 'retry' || form.has('stock')) stale()
-	if (!saved || saved.runId || !canRetry(saved.createdAt)) stale()
+	if (!saved || saved.runId || saved.terminal || !canRetry(saved.createdAt)) {
+		stale()
+	}
 
 	// A missing reply leaves the original row and request key available for recovery.
 	let accepted: string | null = null
@@ -132,9 +139,21 @@ export async function updateRestock(ownerId: string, form: FormData) {
 		const { findAccepted } = await import('#tests/mocks/restock-worker.ts')
 		accepted = findAccepted('stock/' + saved.id, saved.stock, 'retry')
 	}
-	const receipt = accepted
-		? { runId: accepted, terminal: null }
-		: await submit(target, saved)
+	let receipt: Awaited<ReturnType<typeof submit>>
+	try {
+		receipt = accepted
+			? { runId: accepted, terminal: null }
+			: await submit(target, saved)
+	} catch (error) {
+		if (error instanceof RunConflict) {
+			// A concurrent tab may already have saved a matching receipt.
+			await prisma.restockReport.updateMany({
+				where: { id: saved.id, ownerId, runId: null, terminal: null },
+				data: { terminal: 'conflict' },
+			})
+		}
+		throw error
+	}
 	const update = await prisma.restockReport.updateMany({
 		where: { id: saved.id, ownerId, runId: null },
 		data: receipt,
