@@ -23,7 +23,9 @@ extracting the zip. The older `restock-worker-df96ec3b.zip` ignores
 Open the extracted `restock-worker` folder or use the current checkout.
 With Node 22.24.0 or 24.24.0, try any whole number from 0 to 600.
 No npm install, account or network access is needed for this check.
-Want to keep your input and answer? [Run the check and save both](#keep-a-forecast-after-the-terminal-closes).
+Want to keep your input and answer? [Save your chosen quantity](#keep-a-forecast-after-the-terminal-closes)
+using this page. The older setup linked inside the ZIP queues a separate
+300-unit forecast, even if you tried 320 here.
 
 ```sh
 node --experimental-strip-types tests/mocks/check-restart.mjs --stock 320
@@ -151,9 +153,28 @@ It doesn't read or change a saved forecast.
 
 ### Keep a forecast after the terminal closes
 
+Already tried to save `monday`? [Check the original folder](#what-if-the-terminal-closed-before-i-got-the-answer).
 For a **new** forecast, use Node 24.24+ on 24.x or 26.15.1+ on 26.x.
-Using the v2 ZIP? Save [`keep-forecast.mjs`](tests/mocks/keep-forecast.mjs)
-beside `tests/mocks/check-restart.mjs`. The checkout already has both.
+
+**Only for the v2 ZIP.** The checkout already includes the helper. From
+the extracted `restock-worker` folder, download the [pinned helper](https://github.com/primitivesystemsdev/epic-stack-with-primitive/blob/2ee191a07f23b87a1f2be21bed3090a600fb5dab/tests/mocks/keep-forecast.mjs)
+from GitHub. This checks its SHA-256 before creating the file and won't
+replace an existing copy. Stop on error. Review the file before running it.
+
+```sh
+node --input-type=module <<'JS'
+import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
+const file = 'tests/mocks/keep-forecast.mjs'
+const source = 'https://raw.githubusercontent.com/primitivesystemsdev/epic-stack-with-primitive/2ee191a07f23b87a1f2be21bed3090a600fb5dab/'
+const response = await fetch(source + file, { redirect: 'error' })
+if (!response.ok) throw new Error('Download failed')
+const bytes = Buffer.from(await response.arrayBuffer())
+const expected = '739c93625bf1aeef14a1bc08b0162a2e5dc442279a6e05903e265d37fdc12136'
+if (createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error('Wrong helper')
+writeFileSync(file, bytes, { flag: 'wx' })
+JS
+```
 
 Choose a whole number from 0 to 600. This runs the temporary restart
 check, saves its input, calculation and answer in a new private folder,
@@ -184,6 +205,10 @@ Reopen the printed directory with the same Node version. If a backup has
 a journal, WAL or shared memory file without `first-job/requests.sqlite`, keep the files
 together and find the original queue or a consistent backup. Stop until
 you have the original database.
+
+If you used the 300-unit setup linked from the v2 ZIP, skip to
+**Older folder without the helper?** below. Keep the original `stock.json`
+and queue. That setup did not create a helper or `trial.json`.
 
 Each folder calls its forecast `monday`. In the saved folder, replace 320
 with the quantity you asked for. The helper checks that quantity against
