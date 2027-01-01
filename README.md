@@ -16,7 +16,7 @@ and read its saved answer after the caller exits.
 Already tried to save `monday`? [Check the original folder](#what-if-the-terminal-closed-before-i-got-the-answer)
 before starting a new trial.
 
-Download `restock-worker-v3.zip` and `SHA256SUMS` from the [restock worker
+Download `restock-worker-v4.zip` and `SHA256SUMS` from the [restock worker
 release][download] into an empty folder. Run `shasum -a 256 -c SHA256SUMS`
 on macOS or `sha256sum -c SHA256SUMS` on Linux. Check for `OK` before
 extracting the zip. The older `restock-worker-df96ec3b.zip` ignores
@@ -164,7 +164,10 @@ It doesn't read or change a saved forecast.
 Already tried to save `monday`? [Check the original folder](#what-if-the-terminal-closed-before-i-got-the-answer).
 For a **new** forecast, use Node 24.24+ on 24.x or 26.15.1+ on 26.x.
 
-The v3 ZIP and checkout already include the helper.
+The v4 ZIP and checkout include the helper. Before it saves a trial, the
+restart check compares the worker’s answer with a separate run of the
+inventory job at your chosen quantity. The v3 ZIP includes the helper
+without that check. Keep any forecast you’ve already saved.
 
 <details>
 <summary>Still using v2 without a helper?</summary>
@@ -209,7 +212,7 @@ extension offline. No Primitive account or API key is needed.
 
 ```sh
 cd "$HOME/epic-forecast" &&
-  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.48.0 --init --from './inventory.mts#forecast' &&
+  npx --workspaces=false --ignore-scripts --yes @primitivesystemsdev/first-worker@0.88.0 --init --from './inventory.mts#forecast' &&
   node first-job/worker.mjs check-module &&
   node first-job/worker.mjs request monday --input-file stock.json
 ```
@@ -589,7 +592,7 @@ The [job][job] and mock share a calculation adapted from the
 the [MIT terms](LICENSE.md).
 
 [download]:
-	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/stock-restart-v3
+	https://github.com/primitivesystemsdev/epic-stack-with-primitive/releases/tag/stock-restart-v4
 [job]: jobs/inventory.ts
 [original]:
 	https://github.com/primitivesystemsdev/examples/blob/afefa4037e570d71ec5fb789dac80cc36e8284d8/jobs/inventory.ts
