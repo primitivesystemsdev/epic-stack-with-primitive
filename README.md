@@ -231,9 +231,13 @@ with the same Node version. If a backup has a journal, WAL or shared memory
 file without `first-job/requests.sqlite`, keep the files together. Stop until
 you find the original queue or a consistent backup.
 
-If you used the 300-unit setup linked from the v2 ZIP, skip to
-**Older folder without the helper?** below. Keep the original `stock.json`
-and queue. That setup did not create a helper or `trial.json`.
+**Missing `trial.json` after a restore?** A fresh download won't contain
+your saved trial. The helper can still show `202 pending` and then
+`Cannot confirm monday` when work finishes. Skip to **Read the queue
+directly** below before running a worker.
+
+The 300-unit setup linked from the v2 ZIP never created a helper or
+`trial.json`. Use **Read the queue directly** for that setup too.
 
 Each folder calls its forecast `monday`. In the saved folder, replace 320
 with the quantity you asked for. The helper checks that quantity against
@@ -262,11 +266,28 @@ request start work** in `first-job/README.md`. Replace the fixed lookup with
 an ownership check against the session and the exact input your app saved.
 Never accept the queue key or approved input from the caller.
 
-**Older folder without the helper?** Run
-`node first-job/worker.mjs confirm monday --input-file stock.json`.
-Stop on `conflict` even if it exits 0. For `pending` follow the worker step
-above. After `succeeded`, run
-`node first-job/worker.mjs result-checked monday --input-file stock.json`.
+**Read the queue directly** in the original folder. Check the path you
+saved and the quantity in `stock.json` first. Another folder's `monday`
+can have the same quantity.
+
+```sh
+node first-job/worker.mjs confirm monday --input-file stock.json
+```
+
+Stop on any error or `conflict`, even if the command exits 0.
+
+- For `pending`, restore the original `trial.json` first unless you used
+  the older 300-unit setup above. Once no worker is active, run the
+  `work-checked` command above and repeat `confirm`.
+- Only for `succeeded`, read the saved answer locally without rerunning the job.
+
+```sh
+node first-job/worker.mjs result-checked monday --input-file stock.json
+```
+
+This checks the exact input and job definition. To compare with your trial,
+restore the original `trial.json` and repeat the helper read above. Never
+recreate `trial.json` from the queue's answer.
 
 Keep the original input and queue. Older examples used 300 units. Expect
 49,415 stockouts and 1,319,085 units short for that input.
