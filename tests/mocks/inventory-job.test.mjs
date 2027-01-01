@@ -7,16 +7,25 @@ import metadata from '../../jobs/inventory.json' with { type: 'json' }
 const input = { stock: 300, seed: 41, trials: 100_000 }
 const sample = { trials: 100_000, stockouts: 49_415, totalShortfall: 1_319_085 }
 
-function start(signal) {
+function start(signal, request = input) {
 	const calls = []
 	const progress = async (...args) => {
 		calls.push(args)
 	}
-	return { calls, result: job.run(job.input.parse(input), { signal, progress }) }
+	const result = job.run(job.input.parse(request), { signal, progress })
+	return { calls, result }
 }
 
 test('forecast matches the sample at 300', () => {
 	assert.deepEqual(forecast({ stock: 300 }), sample)
+})
+
+test('both entry points match the 320-unit example', async () => {
+	const expected = { trials: 100_000, stockouts: 26_785, totalShortfall: 553_509 }
+	assert.deepEqual(forecast({ stock: 320 }), expected)
+	const changed = { ...input, stock: 320 }
+	const { result } = start(new AbortController().signal, changed)
+	assert.deepEqual(await result, expected)
 })
 
 test('600 units cover the highest possible demand', () => {
