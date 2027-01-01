@@ -334,10 +334,26 @@ gh first-worker init './report.mts#buildReport' &&
   node first-job/worker.mjs check-module
 ```
 
-After `{"status":"loaded"}`, run `node check-report.mjs save` once.
+The module check can say `{"status":"loaded"}` even if your function
+expects `orders` and the sample calls them `sales`. Before saving, preview
+a small sample. This runs your code with your permissions and no timeout.
+It saves no request.
+
+```sh
+node first-job/worker.mjs preview --input-file sample.json
+```
+
+Check for `{"hours":2.5}` or your known answer. If the input is wrong,
+fix it and preview again. If you change the code, start in a fresh folder.
+The worker runs the calculation again.
+
+When the answer matches, run `node check-report.mjs save` once.
 The POST saves `report-1`. After `202`, close the terminal. Even if you missed
 the reply, reopen the same folder with the same files and run
 `node check-report.mjs read`. This GET never submits a job.
+
+Need different input after saving? Keep the original folder intact.
+Start a separate test in a fresh folder with the corrected sample.
 
 If `report-1.json` remains but its queue is missing, `save` stops. Keep the
 file and recover the original queue. A new request can't verify an old file.
