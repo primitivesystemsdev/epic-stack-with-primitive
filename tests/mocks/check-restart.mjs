@@ -100,6 +100,31 @@ function checkStock(stock) {
 	assert.equal(saved.reply.id, id)
 	assert.equal(saved.reply.status, 'succeeded')
 	assert.deepEqual(saved.reply.output, work.reply)
+
+	// Compare the queued result with the job's own entry point. A worker
+	// stuck at the default stock could otherwise save and reread the same
+	// wrong answer. Run with the same isolated environment as the worker.
+	const expected = runChild(
+		`
+		const [url, units] = process.argv.slice(2)
+		const source = new URL('../../jobs/inventory.ts', url)
+		const { default: job } = await import(source)
+		const input = job.input.parse({
+			stock: Number(units), seed: 41, trials: 100_000,
+		})
+		const result = await job.run(input, {
+			signal: new AbortController().signal,
+			progress: async () => {},
+		})
+		process.stdout.write(JSON.stringify(result))
+	`,
+		String(stock),
+	)
+	assert.deepEqual(
+		saved.reply.output,
+		expected.reply,
+		`Saved forecast differs from the inventory job at ${stock} units.`,
+	)
 	const lost = JSON.parse(readFileSync(join(scratch, 'lost.json'), 'utf8'))
 	assert.deepEqual(lost, { id, first: true })
 	assert.equal(run('findAccepted', [key, stock]).reply, id)
